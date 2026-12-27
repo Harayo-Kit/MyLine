@@ -1475,12 +1475,13 @@ function openPersonProfile(personId) {
     ? `<img class="pv-hero-img${isPresetAvatar(heroUrl) ? " preset" : ""}" src="${esc(heroUrl)}" alt="">`
     : `<span class="pv-hero-initial">${esc(initial(displayName(p)))}</span>`;
   const km = distanceKm(state.me, p);
-  const chips = [
-    p.area ? `📍 ${p.area}` : "",
-    km != null ? `🧭 ${t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) })}` : "",
-    p.looking_for ? `💗 ${LOOKING_FOR()[p.looking_for] || ""}` : "",
-    gender ? `${p.gender === "female" ? "♀" : "♂"} ${gender}` : "",
-    p.factory ? `💼 ${p.factory}` : ""
+  const info = [
+    p.area ? ["📍", t("pvArea"), p.area] : null,
+    km != null ? ["🧭", t("pvDistance"), `~${km < 1 ? km.toFixed(1) : Math.round(km)} km`] : null,
+    p.looking_for && LOOKING_FOR()[p.looking_for]
+      ? ["💗", t("pvLooking"), LOOKING_FOR()[p.looking_for]] : null,
+    gender ? [p.gender === "female" ? "♀" : "♂", t("pvGender"), gender] : null,
+    p.factory ? ["💼", t("pvWork"), p.factory] : null
   ].filter(Boolean);
   const online = window.ML_ONLINE && window.ML_ONLINE(p);
   openModal("", `
@@ -1495,16 +1496,23 @@ function openPersonProfile(personId) {
       </div>
     </div>
     <div class="pv-body">
-      ${chips.length ? `<div class="pv-chips">${chips.map((c) =>
-        `<span class="pv-chip">${esc(c)}</span>`).join("")}</div>` : ""}
-      ${p.bio ? `<div class="pv-bio"><span class="pv-bio-mark">“</span><p>${esc(p.bio)}</p></div>` : ""}
+      ${info.length ? `<div class="pv-info">${info.map(([ico, label, value]) => `
+        <div class="pv-info-card">
+          <span class="pv-info-ico">${ico}</span>
+          <span class="pv-info-text">
+            <span class="pv-info-label">${esc(label)}</span>
+            <span class="pv-info-value">${esc(value)}</span>
+          </span>
+        </div>`).join("")}</div>` : ""}
+      ${p.bio ? `<div class="pv-bio"><span class="pv-section-label">✦ ${t("pvAbout")}</span><p>${esc(p.bio)}</p></div>` : ""}
       ${photos.length ? `
+      <div class="pv-section-label pv-gallery-label">✦ ${t("pvPhotos")} · ${photos.length}</div>
       <div class="pv-gallery">${photos.map((u) => `
         <a class="pv-gallery-item" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
           <img src="${esc(u)}" alt="" loading="lazy"></a>`).join("")}</div>` : ""}
       <div class="pv-actions">
         <button class="pv-btn pv-btn-chat" data-profile-chat="${p.id}">
-          <span class="pv-btn-ico">💬</span><span>${t("chatBtn")}</span></button>
+          <span class="pv-btn-ico">💬</span><span>Chat</span></button>
         ${likeButton(p, "data-profile-like")}
         ${friendButtons(p, "profile-friend")}
       </div>
