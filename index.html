@@ -8,7 +8,7 @@
 <link rel="icon" type="image/webp" id="faviconLink">
 <link rel="apple-touch-icon" id="appleTouchIcon">
 <link rel="manifest" href="manifest.webmanifest">
-<script>try{var _th=new URLSearchParams(location.search).get("theme")||localStorage.getItem("myline-theme");if(["pink","blue","green","dark"].includes(_th))document.documentElement.dataset.theme=_th;}catch(e){}</script>
+<script>try{var _th=new URLSearchParams(location.search).get("theme")||localStorage.getItem("myline-theme");if(["pink","blue","green","dark","superhero","kpop","hollywood","bollywood","wuxia"].includes(_th))document.documentElement.dataset.theme=_th;var _bs=localStorage.getItem("myline-base");if(_bs==="light"||_bs==="dark")document.documentElement.dataset.base=_bs;var _ac=localStorage.getItem("myline-accent");if(/^#[0-9a-fA-F]{6}$/.test(_ac||"")){var _r=document.documentElement.style;["--primary-a","--accent-a","--blue","--unread","--ring"].forEach(function(v){_r.setProperty(v,_ac)});}}catch(e){}</script>
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="logo.js"></script>
@@ -157,6 +157,22 @@
         <button type="button" class="theme-swatch" data-theme-pick="blue"><span class="theme-preview preview-blue"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-blue"></span><span data-i18n="themeBlue">အပြာ</span><span class="theme-check">✓</span></span></button>
         <button type="button" class="theme-swatch" data-theme-pick="green"><span class="theme-preview preview-green"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-green"></span><span data-i18n="themeGreen">အစိမ်း</span><span class="theme-check">✓</span></span></button>
         <button type="button" class="theme-swatch" data-theme-pick="dark"><span class="theme-preview preview-dark"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-dark"></span><span data-i18n="themeDark">အမှောင်</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="superhero"><span class="theme-preview preview-superhero"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-superhero"></span><span data-i18n="themeSuperhero">Superhero</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="kpop"><span class="theme-preview preview-kpop"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-kpop"></span><span data-i18n="themeKpop">K-pop</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="hollywood"><span class="theme-preview preview-hollywood"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-hollywood"></span><span data-i18n="themeHollywood">Hollywood</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="bollywood"><span class="theme-preview preview-bollywood"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-bollywood"></span><span data-i18n="themeBollywood">Bollywood</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="wuxia"><span class="theme-preview preview-wuxia"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-wuxia"></span><span data-i18n="themeWuxia">တရုတ်သိုင်းကား</span><span class="theme-check">✓</span></span></button>
+      </div>
+      <div class="customize-box">
+        <p class="customize-title" data-i18n="customizeTheme">ကိုယ့်စိတ်ကြိုက် ပြင်ရန်</p>
+        <p class="meta" data-i18n="accentLabel">အဓိကအရောင် ရွေးပါ</p>
+        <div class="accent-row" id="accentRow"></div>
+        <div class="base-row" role="group" aria-label="Base">
+          <button type="button" class="base-btn" data-base-pick="theme" data-i18n="baseTheme">Theme အတိုင်း</button>
+          <button type="button" class="base-btn" data-base-pick="light" data-i18n="baseLight">အလင်း</button>
+          <button type="button" class="base-btn" data-base-pick="dark" data-i18n="baseDark">အမှောင်</button>
+        </div>
+        <button type="button" class="btn accent-reset" id="accentReset" data-i18n="accentReset">အရောင် ပြန်ချိန်ရန်</button>
       </div>
       <p id="profileNameHint" class="name-hint hidden" data-i18n="profileNameHint">⚠ နာမည် မထည့်ရသေးပါ။ အမည်အကွက်မှာ ကိုယ့်နာမည်ထည့်ပြီး သိမ်းပါ — ဒါမှ သူငယ်ချင်းတွေက ရှာတွေ့မှာပါ။</p>
       <label><span data-i18n="nameLabel">အမည် · Name</span> <input type="text" id="profileName" required></label>

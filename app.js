@@ -1490,8 +1490,8 @@ async function init() {
   else $("authView").classList.remove("hidden");
 }
 
-/* Themes: ပန်းရောင် pink (default) / အပြာ blue / အစိမ်း green / အမှောင် dark */
-const THEMES = ["pink", "blue", "green", "dark"];
+/* Themes: pink/blue/green/dark + movie styles superhero/kpop/hollywood/bollywood/wuxia */
+const THEMES = ["pink", "blue", "green", "dark", "superhero", "kpop", "hollywood", "bollywood", "wuxia"];
 let currentTheme = document.documentElement.dataset.theme;
 if (!THEMES.includes(currentTheme)) currentTheme = "pink";
 function setTheme(theme) {
@@ -1511,6 +1511,70 @@ document.querySelectorAll("[data-theme-pick]").forEach((el) =>
 $("themeCycleBtn")?.addEventListener("click", () =>
   setTheme(THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length]));
 setTheme(currentTheme);
+
+/* Customize: own accent colour + light/dark base, on top of chosen theme */
+const ACCENT_PRESETS = ["#e11d48", "#dc2626", "#ea580c", "#d97706", "#16a34a", "#0f766e", "#0284c7", "#7c3aed", "#db2777", "#111827"];
+let customAccent = "";
+let customBase = "theme";
+try {
+  customAccent = localStorage.getItem("myline-accent") || "";
+  customBase = localStorage.getItem("myline-base") || "theme";
+} catch (e) { /* ignore */ }
+if (!/^#[0-9a-fA-F]{6}$/.test(customAccent)) customAccent = "";
+if (!["theme", "light", "dark"].includes(customBase)) customBase = "theme";
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.max(0, Math.min(255, Math.round(amt < 0 ? v * (1 + amt) : v + (255 - v) * amt)));
+  return "#" + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+function applyCustomize() {
+  const root = document.documentElement;
+  if (customBase === "theme") delete root.dataset.base; else root.dataset.base = customBase;
+  const vars = ["--primary-a", "--primary-b", "--accent-a", "--accent-b", "--blue", "--unread", "--ring"];
+  if (customAccent) {
+    root.style.setProperty("--primary-a", customAccent);
+    root.style.setProperty("--primary-b", shade(customAccent, -0.28));
+    root.style.setProperty("--accent-a", customAccent);
+    root.style.setProperty("--accent-b", shade(customAccent, 0.22));
+    root.style.setProperty("--blue", customAccent);
+    root.style.setProperty("--unread", customAccent);
+    root.style.setProperty("--ring", customAccent);
+  } else vars.forEach((v) => root.style.removeProperty(v));
+  document.querySelectorAll("[data-base-pick]").forEach((el) => {
+    el.classList.toggle("active", el.dataset.basePick === customBase);
+    el.setAttribute("aria-pressed", el.dataset.basePick === customBase ? "true" : "false");
+  });
+  document.querySelectorAll("[data-accent-pick]").forEach((el) =>
+    el.classList.toggle("active", el.dataset.accentPick.toLowerCase() === customAccent.toLowerCase()));
+  const input = $("accentColorInput");
+  if (input && customAccent) input.value = customAccent;
+  try {
+    if (customAccent) localStorage.setItem("myline-accent", customAccent);
+    else localStorage.removeItem("myline-accent");
+    if (customBase === "theme") localStorage.removeItem("myline-base");
+    else localStorage.setItem("myline-base", customBase);
+  } catch (e) { /* ignore */ }
+}
+(function buildAccentRow() {
+  const row = $("accentRow");
+  if (!row) return;
+  ACCENT_PRESETS.forEach((c) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "accent-swatch"; b.dataset.accentPick = c;
+    b.style.background = c; b.setAttribute("aria-label", c);
+    b.addEventListener("click", () => { customAccent = c; applyCustomize(); });
+    row.appendChild(b);
+  });
+  const input = document.createElement("input");
+  input.type = "color"; input.id = "accentColorInput"; input.className = "accent-color-input";
+  input.value = customAccent || "#e11d48"; input.setAttribute("aria-label", "Custom colour");
+  input.addEventListener("input", () => { customAccent = input.value; applyCustomize(); });
+  row.appendChild(input);
+})();
+document.querySelectorAll("[data-base-pick]").forEach((el) =>
+  el.addEventListener("click", () => { customBase = el.dataset.basePick; applyCustomize(); }));
+$("accentReset")?.addEventListener("click", () => { customAccent = ""; applyCustomize(); });
+applyCustomize();
 
 /* Language switching: re-render current view, keep open chat/state. */
 function applyLanguage() {

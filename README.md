@@ -14,9 +14,13 @@ Static site (no build step) + Supabase backend. Deployable on Vercel as-is.
   All UI strings are translated; user content (names, messages, job
   posts, bios) stays as written.
 - Themes: ပန်းရောင် Flower Pink (default) / အပြာ Blue / အစိမ်း Green /
-  အမှောင် Dark — CSS variables in `styles.css`, picker in Profile plus a
+  အမှောင် Dark + movie styles Superhero / K-pop / Hollywood (black-gold) /
+  Bollywood / တရုတ်သိုင်းကား Chinese Wuxia (generic colours only, no
+  logos/images) — CSS variables in `styles.css`, picker in Profile plus a
   cycle button in the top bar, persisted in localStorage
-  (`myline-theme`), applied instantly; `?theme=dark` also works.
+  (`myline-theme`), applied instantly; `?theme=hollywood` also works.
+  Customize in Profile: own accent colour (10 presets + colour picker,
+  `myline-accent`) and light/dark base over any theme (`myline-base`).
 - Login three ways:
   - **Phone number + password** (ဖုန်းနံပါတ် tab) — no SMS. Internally the
     number maps to a synthetic email `<digits>@phone.myline.app` for
