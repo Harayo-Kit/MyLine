@@ -99,6 +99,7 @@
       <h2 data-i18n="chatsHead">Chats · စကားပြောများ</h2>
       <button id="newGroupBtn" class="btn btn-primary" data-i18n="newGroup">+ Group · အဖွဲ့</button>
     </div>
+    <input id="chatSearch" class="search" type="search" data-i18n-ph="chatSearchPh" placeholder="နာမည်နဲ့ ရှာရန် · Search chats">
     <div id="chatList" class="list"></div>
   </section>
 
@@ -130,6 +131,21 @@
   <section id="tab-profile" class="tab-panel hidden">
     <div class="panel-head"><h2 data-i18n="profileHead">Profile · ကိုယ့်အချက်အလက်</h2></div>
     <form id="profileForm" class="card form-card">
+      <div class="profile-hero">
+        <label class="profile-hero-photo" for="profilePhotoFile" data-i18n-title="profilePhotoHint">
+          <img id="profilePhotoPreview" class="avatar avatar-photo profile-hero-img hidden" alt="">
+          <span id="profilePhotoInitial" class="avatar profile-hero-img">?</span>
+          <span class="profile-hero-cam" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+        </label>
+        <input type="file" id="profilePhotoFile" accept="image/*" class="hidden">
+        <p class="profile-hero-name" id="profileHeroName"></p>
+        <label class="btn btn-primary photo-pick-btn" for="profilePhotoFile">
+          <span data-i18n="photoChoose">ပုံရွေးပြီး တင်ရန်</span>
+        </label>
+        <p class="meta" id="profilePhotoMsg"></p>
+        <p class="avatar-pick-label" data-i18n="avatarPickLabel">ကိုယ့်ပုံ မတင်ချင်ရင် ဒီရုပ်ပုံလေးတွေ ရွေးပါ</p>
+        <div class="avatar-picker" id="profileAvatarPicker"></div>
+      </div>
       <label><span data-i18n="language">ဘာသာစကား · Language</span></label>
       <div class="lang-toggle" role="group" aria-label="Language">
       <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
@@ -137,10 +153,10 @@
     </div>
       <label><span data-i18n="theme">အရောင်ပုံစံ · Theme</span></label>
       <div class="theme-picker" id="themePicker">
-        <button type="button" class="theme-swatch" data-theme-pick="pink"><span class="theme-dot dot-pink"></span><span data-i18n="themePink">ပန်းရောင်</span></button>
-        <button type="button" class="theme-swatch" data-theme-pick="blue"><span class="theme-dot dot-blue"></span><span data-i18n="themeBlue">အပြာ</span></button>
-        <button type="button" class="theme-swatch" data-theme-pick="green"><span class="theme-dot dot-green"></span><span data-i18n="themeGreen">အစိမ်း</span></button>
-        <button type="button" class="theme-swatch" data-theme-pick="dark"><span class="theme-dot dot-dark"></span><span data-i18n="themeDark">အမှောင်</span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="pink"><span class="theme-preview preview-pink"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-pink"></span><span data-i18n="themePink">ပန်းရောင်</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="blue"><span class="theme-preview preview-blue"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-blue"></span><span data-i18n="themeBlue">အပြာ</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="green"><span class="theme-preview preview-green"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-green"></span><span data-i18n="themeGreen">အစိမ်း</span><span class="theme-check">✓</span></span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="dark"><span class="theme-preview preview-dark"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-dark"></span><span data-i18n="themeDark">အမှောင်</span><span class="theme-check">✓</span></span></button>
       </div>
       <p id="profileNameHint" class="name-hint hidden" data-i18n="profileNameHint">⚠ နာမည် မထည့်ရသေးပါ။ အမည်အကွက်မှာ ကိုယ့်နာမည်ထည့်ပြီး သိမ်းပါ — ဒါမှ သူငယ်ချင်းတွေက ရှာတွေ့မှာပါ။</p>
       <label><span data-i18n="nameLabel">အမည် · Name</span> <input type="text" id="profileName" required></label>
@@ -177,18 +193,6 @@
         <textarea id="profileBio" rows="3" maxlength="300"
           data-i18n-ph="bioPh" placeholder="ဥပမာ — Rayong မှာ အလုပ်လုပ်တယ်၊ သီချင်းကြိုက်တယ်"></textarea>
       </label>
-      <div class="photo-upload">
-        <span class="photo-upload-label" data-i18n="photoUploadLabel">ကိုယ့်ဓာတ်ပုံ · Profile photo</span>
-        <div class="photo-upload-row">
-          <img id="profilePhotoPreview" class="avatar avatar-photo profile-photo-preview hidden" alt="">
-          <span id="profilePhotoInitial" class="avatar profile-photo-preview">?</span>
-          <label class="btn btn-primary photo-pick-btn" for="profilePhotoFile">
-            <span data-i18n="photoChoose">ပုံရွေးပြီး တင်ရန်</span>
-          </label>
-          <input type="file" id="profilePhotoFile" accept="image/*" class="hidden">
-        </div>
-        <p class="meta" id="profilePhotoMsg"></p>
-      </div>
       <label><span data-i18n="photoLabel">ဓာတ်ပုံ လင့်ခ် · Photo URL</span>
         <input type="url" id="profilePhoto" placeholder="https://…">
       </label>
@@ -256,10 +260,23 @@
         <input type="file" id="completePhotoFile" accept="image/*" class="hidden">
       </div>
       <p class="meta" id="completePhotoMsg"></p>
+      <p class="avatar-pick-label" data-i18n="avatarPickLabel">ကိုယ့်ပုံ မတင်ချင်ရင် ဒီရုပ်ပုံလေးတွေ ရွေးပါ</p>
+      <div class="avatar-picker" id="completeAvatarPicker"></div>
     </div>
     <p id="completeProfileError" class="error"></p>
     <button class="btn btn-primary btn-big" type="submit" id="completeProfileSave" data-i18n="completeProfileSave">သိမ်းပြီး စသုံးရန်</button>
   </form>
+</div>
+
+<!-- Location prompt (asked once, Later = snooze 7 days) -->
+<div id="locPromptBackdrop" class="modal-backdrop loc-prompt-backdrop hidden">
+  <div class="modal card loc-prompt" role="dialog" aria-modal="true" aria-labelledby="locPromptTitle">
+    <div class="loc-prompt-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></div>
+    <h3 id="locPromptTitle" data-i18n="locPromptTitle">အနီးနားကလူတွေ တွေ့ချင်လား</h3>
+    <p class="meta" data-i18n="locPromptBody">တည်နေရာ မျှဝေထားရင် အနီးနားက သူငယ်ချင်းအသစ်တွေကို တွေ့နိုင်ပြီး သူတို့လည်း ကိုယ့်ကို တွေ့နိုင်မယ်။</p>
+    <button id="locAllowBtn" class="btn btn-primary btn-big" data-i18n="locAllow">တည်နေရာ မျှဝေရန်</button>
+    <button id="locLaterBtn" class="btn btn-ghost btn-big" data-i18n="locLater">နောက်မှ</button>
+  </div>
 </div>
 
 <div id="toast" class="toast hidden"></div>

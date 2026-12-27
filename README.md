@@ -52,8 +52,26 @@ Static site (no build step) + Supabase backend. Deployable on Vercel as-is.
   မိန်းကလေး / ယောက်ျားလေး / သူငယ်ချင်းများ. Nearby sorts same-area
   first, then by approximate distance (shown when both share location).
   Cards show photo or initial avatar, age, area/distance, bio.
-- Likes & matches: "♡ ကြိုက်တယ်" sends a like; mutual like = match
-  (တွဲဖက်ဖြစ်ပြီ) with a celebratory modal and one-tap chat
+- Likes & matches: big ♥ heart button ("ကြိုက်တယ်", filled red when
+  liked); mutual like = match (တွဲဖက်ဖြစ်ပြီ) with a celebratory modal
+  and one-tap chat — the modal also appears for the first liker when the
+  other person likes back (detected on realtime/poll refresh)
+- Location prompt: on entering the app, users who are not sharing
+  location are asked (my/en) with Allow / Later; Later snoozes 7 days
+  (`myline-loc-prompt-until`), Allow stores rounded coords +
+  `share_location=true`; Profile toggle remains the permanent control
+- Preset avatars: 12 built-in SVG pictures (cat, dog, rabbit, panda,
+  bear, fox, faces, flower, star, heart, butterfly) selectable in
+  Profile and complete-profile for users who don't want their own
+  photo; stored as a data URI in `profiles.photo_url`, rendered in
+  people cards, chat list, profile view and chat header
+- Chat list: photo/preset avatar, name, last-message preview, time,
+  unread dot + badge + bold emphasis (last-opened remembered per device
+  in `myline-last-read`), and search by account name on the Chats tab
+  (People search matches name/factory/area, partial, case-insensitive)
+- Profile tab opens with a big photo hero (tap photo or button to
+  upload) and the preset avatar picker; theme picker shows preview
+  cards with names and a check on the active theme
 - Friends: send/accept/decline requests, friends list, unfriend
 - Safety: block user (hidden from people and chat lists), report button
   (reports readable by admins only)

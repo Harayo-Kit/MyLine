@@ -23,6 +23,9 @@ const state = {
   tab: "chats",
   openChatId: null,
   profileViewId: null, // person whose profile view modal is open
+  chatSearch: "",
+  lastRead: {},        // conversationId -> ISO time last opened (unread dots)
+  knownMatches: null,  // Set of matched person ids, for new-match modal
   realtimeChannel: null,
   pollTimer: null
 };
@@ -74,6 +77,65 @@ function displayName(person) {
 }
 const convById = (id) => state.conversations.find((c) => c.id === id);
 
+/* Built-in preset avatars for users who don't want their own photo.
+   Inline SVG (no emoji), stored as a data URI in profiles.photo_url
+   (text column), so they render everywhere a photo does. */
+function presetAvatar(bg, inner) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
+    `<rect width="100" height="100" fill="${bg}"/>${inner}</svg>`;
+  return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+}
+const face = (skin, hair) =>
+  `<circle cx="50" cy="56" r="26" fill="${skin}"/>` +
+  `<path d="M24 52a26 26 0 0 1 52 0l0-8a26 20 0 0 0-52 0z" fill="${hair}"/>` +
+  `<circle cx="41" cy="57" r="3.2" fill="#263238"/><circle cx="59" cy="57" r="3.2" fill="#263238"/>` +
+  `<path d="M42 68q8 7 16 0" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+  `<circle cx="34" cy="65" r="4.5" fill="#f8bbd0" opacity=".8"/><circle cx="66" cy="65" r="4.5" fill="#f8bbd0" opacity=".8"/>`;
+const PRESET_AVATARS = [
+  presetAvatar("#fde68a", `<circle cx="50" cy="54" r="27" fill="#fff7ed"/><path d="M28 38l-6-16 18 8zM72 38l6-16-18 8z" fill="#fb923c"/><circle cx="41" cy="52" r="3.4" fill="#263238"/><circle cx="59" cy="52" r="3.4" fill="#263238"/><path d="M46 62q4 4 8 0" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M20 58h14M66 58h14" stroke="#fdba74" stroke-width="3" stroke-linecap="round"/>`), // cat
+  presetAvatar("#bfdbfe", `<ellipse cx="26" cy="48" rx="10" ry="20" fill="#92400e"/><ellipse cx="74" cy="48" rx="10" ry="20" fill="#92400e"/><circle cx="50" cy="54" r="27" fill="#fde68a"/><circle cx="41" cy="52" r="3.4" fill="#263238"/><circle cx="59" cy="52" r="3.4" fill="#263238"/><ellipse cx="50" cy="62" rx="6" ry="4.5" fill="#78350f"/><path d="M50 66v5M42 74q8 5 16 0" stroke="#78350f" stroke-width="3" fill="none" stroke-linecap="round"/>`), // dog
+  presetAvatar("#fbcfe8", `<ellipse cx="36" cy="24" rx="8" ry="20" fill="#fff"/><ellipse cx="64" cy="24" rx="8" ry="20" fill="#fff"/><ellipse cx="36" cy="26" rx="4" ry="13" fill="#f9a8d4"/><ellipse cx="64" cy="26" rx="4" ry="13" fill="#f9a8d4"/><circle cx="50" cy="62" r="25" fill="#fff"/><circle cx="42" cy="60" r="3.2" fill="#263238"/><circle cx="58" cy="60" r="3.2" fill="#263238"/><path d="M47 68q3 3 6 0" stroke="#ec4899" stroke-width="3" fill="none" stroke-linecap="round"/>`), // rabbit
+  presetAvatar("#ddd6fe", `<circle cx="28" cy="32" r="11" fill="#fff"/><circle cx="72" cy="32" r="11" fill="#fff"/><circle cx="28" cy="32" r="5" fill="#263238"/><circle cx="72" cy="32" r="5" fill="#263238"/><circle cx="50" cy="56" r="28" fill="#fff"/><ellipse cx="39" cy="52" rx="7" ry="9" fill="#263238" transform="rotate(-15 39 52)"/><ellipse cx="61" cy="52" rx="7" ry="9" fill="#263238" transform="rotate(15 61 52)"/><circle cx="40" cy="51" r="2.4" fill="#fff"/><circle cx="60" cy="51" r="2.4" fill="#fff"/><ellipse cx="50" cy="64" rx="5" ry="3.6" fill="#263238"/>`), // panda
+  presetAvatar("#bbf7d0", `<circle cx="30" cy="34" r="12" fill="#b45309"/><circle cx="70" cy="34" r="12" fill="#b45309"/><circle cx="30" cy="34" r="6" fill="#fde68a"/><circle cx="70" cy="34" r="6" fill="#fde68a"/><circle cx="50" cy="57" r="27" fill="#d97706"/><ellipse cx="50" cy="66" rx="13" ry="10" fill="#fde68a"/><circle cx="41" cy="54" r="3.4" fill="#263238"/><circle cx="59" cy="54" r="3.4" fill="#263238"/><ellipse cx="50" cy="63" rx="5" ry="3.6" fill="#78350f"/>`), // bear
+  presetAvatar("#fed7aa", `<path d="M26 44L18 16l26 14zM74 44l8-28-26 14z" fill="#ea580c"/><circle cx="50" cy="56" r="27" fill="#f97316"/><path d="M28 62q22 26 44 0q-6 20-22 20t-22-20z" fill="#fff7ed"/><circle cx="41" cy="53" r="3.4" fill="#263238"/><circle cx="59" cy="53" r="3.4" fill="#263238"/><ellipse cx="50" cy="64" rx="5" ry="3.8" fill="#263238"/>`), // fox
+  presetAvatar("#fce7f3", face("#ffe0bd", "#7c2d12")), // girl face
+  presetAvatar("#dbeafe", face("#f1c27d", "#111827")), // boy face
+  presetAvatar("#fef9c3", `<g fill="#f472b6"><circle cx="50" cy="30" r="13"/><circle cx="30" cy="46" r="13"/><circle cx="70" cy="46" r="13"/><circle cx="38" cy="66" r="13"/><circle cx="62" cy="66" r="13"/></g><circle cx="50" cy="50" r="12" fill="#facc15"/><circle cx="46" cy="48" r="2" fill="#92400e"/><circle cx="54" cy="48" r="2" fill="#92400e"/><path d="M45 54q5 4 10 0" stroke="#92400e" stroke-width="2.6" fill="none" stroke-linecap="round"/>`), // flower
+  presetAvatar("#e0e7ff", `<path d="M50 14l9 22 23 2-17 15 5 23-20-12-20 12 5-23L18 38l23-2z" fill="#facc15"/><circle cx="44" cy="48" r="2.6" fill="#92400e"/><circle cx="56" cy="48" r="2.6" fill="#92400e"/><path d="M44 56q6 5 12 0" stroke="#92400e" stroke-width="2.8" fill="none" stroke-linecap="round"/>`), // star
+  presetAvatar("#ffe4e6", `<path d="M50 82S16 58 16 36a17 17 0 0 1 34-6 17 17 0 0 1 34 6c0 22-34 46-34 46z" fill="#e11d48"/><circle cx="40" cy="42" r="2.8" fill="#fff"/><circle cx="60" cy="42" r="2.8" fill="#fff"/><path d="M42 52q8 7 16 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>`), // heart
+  presetAvatar("#cffafe", `<ellipse cx="32" cy="42" rx="17" ry="12" fill="#38bdf8" transform="rotate(-30 32 42)"/><ellipse cx="68" cy="42" rx="17" ry="12" fill="#f472b6" transform="rotate(30 68 42)"/><ellipse cx="34" cy="66" rx="14" ry="10" fill="#818cf8" transform="rotate(25 34 66)"/><ellipse cx="66" cy="66" rx="14" ry="10" fill="#fbbf24" transform="rotate(-25 66 66)"/><rect x="46" y="34" width="8" height="38" rx="4" fill="#334155"/><path d="M48 34q-8-12-14-13M52 34q8-12 14-13" stroke="#334155" stroke-width="3" fill="none" stroke-linecap="round"/>`), // butterfly
+];
+const isPresetAvatar = (url) => String(url || "").startsWith("data:image/svg");
+function avatarHtml(person, extraClass = "") {
+  if (person?.photo_url)
+    return `<img class="avatar avatar-photo ${extraClass}" src="${esc(person.photo_url)}" alt="">`;
+  return `<span class="avatar ${extraClass}">${esc(initial(displayName(person)))}</span>`;
+}
+function renderAvatarPickers() {
+  for (const id of ["profileAvatarPicker", "completeAvatarPicker"]) {
+    const el = $(id); if (!el) continue;
+    el.innerHTML = PRESET_AVATARS.map((url, i) =>
+      `<button type="button" class="avatar-choice${state.me?.photo_url === url ? " selected" : ""}"
+         data-avatar-choice="${i}" aria-label="${esc(t("avatarPickLabel"))} ${i + 1}">
+         <img src="${url}" alt=""></button>`).join("");
+    el.querySelectorAll("[data-avatar-choice]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        choosePresetAvatar(PRESET_AVATARS[Number(btn.dataset.avatarChoice)])));
+  }
+}
+async function choosePresetAvatar(url) {
+  if (!state.demo) {
+    const { error } = await sb.from("profiles")
+      .update({ photo_url: url }).eq("id", state.me.id);
+    if (error) { toast(error.message); return; }
+  }
+  state.me.photo_url = url;
+  if ($("profilePhoto")) $("profilePhoto").value = "";
+  updateProfilePhotoPreview(url);
+  renderAvatarPickers(); renderChats(); renderPeople();
+  toast(t("avatarChosen") + (state.demo ? " (Demo)" : ""));
+}
+
 function convTitle(c) {
   if (c.is_group) return c.title || t("groupFallback");
   const other = c.memberIds.find((id) => id !== state.me.id);
@@ -96,11 +158,11 @@ function demoData() {
     { id: "p1", display_name: "အောင်အောင်", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: 12.70, lng: 101.30, share_location: true, gender:"male",age:27,bio:"ESTIVAL မှာ လုပ်တယ်၊ ဘောလုံးကန်ရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
     { id: "p2", display_name: "မေမေ", factory: "HAIER", phone: "", role: "user",
-      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",looking_for:"partner",photo_url:"" },
+      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",looking_for:"partner",photo_url:PRESET_AVATARS[0] },
     { id: "p3", display_name: "ကိုကို", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: null, lng: null, share_location: false, gender:"male",age:30,bio:"အလုပ်ကြိုးစားတယ်၊ သူငယ်ချင်းအသစ် လိုချင်တယ်",looking_for:"friends",photo_url:"" },
     { id: "p4", display_name: "သီတာ", factory: "Richmat", phone: "", role: "user",
-      area: "Chonburi", lat: 13.36, lng: 100.98, share_location: true, gender:"female",age:25,bio:"Chonburi မှာ နေတယ်၊ ခရီးသွားရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
+      area: "Chonburi", lat: 13.36, lng: 100.98, share_location: true, gender:"female",age:25,bio:"Chonburi မှာ နေတယ်၊ ခရီးသွားရတာ ကြိုက်တယ်",looking_for:"both",photo_url:PRESET_AVATARS[9] },
     { id: "p5", display_name: "ဇော်ဇော်", factory: "TMA (519)", phone: "", role: "user",
       area: "Bangkok", lat: 13.76, lng: 100.50, share_location: true, gender:"male",age:28,bio:"Bangkok မှာ နေတယ်၊ ဟင်းချက်ရတာ ကြိုက်တယ်",looking_for:"friends",photo_url:"" }
   ];
@@ -151,6 +213,9 @@ function demoData() {
     ]
   };
   refreshLastMessages();
+  // Demo unread: c3 (မေမေ) not yet opened, others read.
+  state.lastRead = { c1: new Date(now).toISOString(),
+                     c2: new Date(now).toISOString() };
 }
 function refreshLastMessages() {
   for (const c of state.conversations) {
@@ -158,9 +223,27 @@ function refreshLastMessages() {
     const last = msgs[msgs.length - 1];
     c.lastMessage = last ? last.body : "";
     c.lastAt = last ? last.created_at : null;
+    c.lastSenderId = last ? last.sender_id : null;
   }
   state.conversations.sort((a, b) =>
     String(b.lastAt || "").localeCompare(String(a.lastAt || "")));
+}
+
+/* Unread = last message is from someone else and newer than when this
+   chat was last opened (remembered on this device). */
+function isUnread(c) {
+  return !!c.lastAt && c.lastSenderId && c.lastSenderId !== state.me?.id &&
+    state.openChatId !== c.id &&
+    (!state.lastRead[c.id] || c.lastAt > state.lastRead[c.id]);
+}
+function loadLastRead() {
+  try { state.lastRead = JSON.parse(localStorage.getItem("myline-last-read") || "{}"); }
+  catch (e) { state.lastRead = {}; }
+}
+function markRead(convId) {
+  state.lastRead[convId] = new Date().toISOString();
+  try { localStorage.setItem("myline-last-read", JSON.stringify(state.lastRead)); }
+  catch (e) { /* ignore */ }
 }
 
 /* ---------------- Data loading (live) ---------------- */
@@ -232,7 +315,16 @@ async function refreshFromServer() {
       const msgSig = () => openId
         ? (state.messages[openId] || []).map((m) => m.id).join(",") : "";
       const beforeChats = chatSig(), beforeMsgs = msgSig();
+      const beforeMatches = state.knownMatches;
       await loadAll();
+      const nowMatches = new Set(state.people.filter((p) => isMatch(p.id)).map((p) => p.id));
+      state.knownMatches = nowMatches;
+      if (beforeMatches) {
+        const fresh = [...nowMatches].filter((id) => !beforeMatches.has(id));
+        if (fresh.length && $("modalBackdrop").classList.contains("hidden"))
+          showMatch(fresh[0]);
+        else if (fresh.length) renderPeople();
+      }
       if (openId && convById(openId)) await loadMessages(openId);
       if (chatSig() !== beforeChats) renderChats();
       if (openId && state.openChatId === openId && msgSig() !== beforeMsgs)
@@ -298,29 +390,40 @@ const isMatch = (id) => iLiked(id) && likedMe(id);
 const LOOKING_FOR = () => ({ friends: t("lfFriends"), partner: t("lfPartner"), both: t("lfBoth") });
 
 function renderChats() {
+  const q = state.chatSearch.trim().toLowerCase();
   const visible = state.conversations.filter((c) =>
-    !c.memberIds.some((id) => id !== state.me.id && isBlocked(id)));
+    !c.memberIds.some((id) => id !== state.me.id && isBlocked(id)))
+    .filter((c) => !q ||
+      [convTitle(c), c.lastMessage || "",
+       ...c.memberIds.filter((id) => id !== state.me.id)
+         .map((id) => displayName(personById(id)))]
+        .join(" ").toLowerCase().includes(q));
   $("chatList").innerHTML = visible.length
     ? visible.map((c) => {
         const other = c.is_group ? null
           : personById(c.memberIds.find((id) => id !== state.me.id));
-        const avatar = other?.photo_url
-          ? `<img class="avatar avatar-photo" src="${esc(other.photo_url)}" alt="">`
-          : `<span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>`;
+        const avatar = c.is_group
+          ? `<span class="avatar group">${esc(initial(convTitle(c)))}</span>`
+          : avatarHtml(other);
         const personTap = other
           ? `data-profile-view="${other.id}" aria-label="${esc(t("viewProfile"))}: ${esc(displayName(other))}"`
           : `data-chat="${c.id}"`;
+        const unread = isUnread(c);
+        const mine = c.lastSenderId === state.me.id;
+        const preview = c.lastMessage
+          ? (mine ? "✓ " : "") + c.lastMessage : convSub(c);
         return `
-      <div class="row">
+      <div class="row chat-row${unread ? " unread" : ""}">
         <button class="chat-row-person" ${personTap}>
-          ${avatar}
+          <span class="chat-avatar-wrap">${avatar}${unread ? '<span class="unread-dot"></span>' : ""}</span>
           <span class="row-main">
             <span class="row-name">${esc(convTitle(c))}</span>
-            <span class="row-sub">${esc(c.lastMessage || convSub(c))}</span>
+            <span class="row-sub">${esc(preview)}</span>
           </span>
         </button>
         <button class="chat-row-open" data-chat="${c.id}" aria-label="${esc(t("chatBtn"))}">
-          <span class="row-time">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
+          <span class="row-time${unread ? " unread-time" : ""}">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
+          ${unread ? '<span class="unread-badge">1</span>' : ""}
         </button>
       </div>`;
       }).join("")
@@ -363,10 +466,25 @@ function friendButtons(p, prefix = "friend") {
           <button class="btn btn-small btn-ghost" data-${prefix}-remove="${p.id}">${t("friendDecline")}</button>`;
 }
 function likeButton(p, attr = "data-like") {
-  if (isMatch(p.id)) return `<span class="friend-tag match-tag">${t("matchTag")}</span>`;
-  return iLiked(p.id)
-    ? `<button class="btn btn-small like-btn liked" ${attr}="${p.id}">${t("liked")}</button>`
-    : `<button class="btn btn-small like-btn" ${attr}="${p.id}">${t("like")}</button>`;
+  const heart = `<span class="heart-ico" aria-hidden="true">♥</span>`;
+  if (isMatch(p.id))
+    return `<span class="friend-tag match-tag">${heart}${t("matchTag")}</span>`;
+  const label = (iLiked(p.id) ? t("liked") : t("like")).replace(/^[♥♡]\s*/, "");
+  return `<button class="btn btn-small like-btn${iLiked(p.id) ? " liked" : ""}"
+    ${attr}="${p.id}" aria-pressed="${iLiked(p.id)}">${heart}<span>${esc(label)}</span></button>`;
+}
+function showMatch(personId) {
+  const person = personById(personId);
+  openModal(t("matchTitle"), `
+    <div class="match-box">
+      ${avatarHtml(person, "match-avatar")}
+      <div class="match-heart">♥</div>
+      <p>${t("matchBody", { name: esc(displayName(person)) })}</p>
+      <button id="matchChat" class="btn btn-primary btn-big">${t("matchChat")}</button>
+    </div>`);
+  $("matchChat").addEventListener("click", () => {
+    closeModal(); startDirectChat(personId);
+  });
 }
 function bindProfileViewTaps(root) {
   root.querySelectorAll("[data-profile-view]").forEach((el) =>
@@ -378,9 +496,7 @@ function personCard(p) {
   const sub = [p.age ? t("yearsOld", { n: p.age }) : "", p.factory, p.area,
     km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
     .filter(Boolean).join(" · ");
-  const avatar = p.photo_url
-    ? `<img class="avatar avatar-photo" src="${esc(p.photo_url)}" alt="">`
-    : `<span class="avatar">${esc(initial(displayName(p)))}</span>`;
+  const avatar = avatarHtml(p);
   const likeBtn = likeButton(p);
   return `<div class="row person-row">
     <span class="row-main">
@@ -430,17 +546,9 @@ async function likeAction(personId) {
     await loadAll();
   }
   renderPeople();
-  if (isMatch(personId)) {
-    openModal(t("matchTitle"), `
-      <div class="match-box">
-        <div class="match-heart">♥</div>
-        <p>${t("matchBody", { name: esc(displayName(person)) })}</p>
-        <button id="matchChat" class="btn btn-primary btn-big">${t("matchChat")}</button>
-      </div>`);
-    $("matchChat").addEventListener("click", () => {
-      closeModal(); startDirectChat(personId);
-    });
-  } else { toast(t("likeSent")); refreshProfileView(); }
+  if (state.knownMatches) state.knownMatches.add(personId);
+  if (isMatch(personId)) showMatch(personId);
+  else { toast(t("likeSent")); refreshProfileView(); }
 }
 
 async function blockAction(personId) {
@@ -656,8 +764,11 @@ function renderProfile() {
   $("profileAge").value = state.me.age || "";
   $("profileLookingFor").value = state.me.looking_for || "friends";
   $("profileBio").value = state.me.bio || "";
-  $("profilePhoto").value = state.me.photo_url || "";
+  $("profilePhoto").value = /^https?:/.test(state.me.photo_url || "")
+    ? state.me.photo_url : "";
+  $("profileHeroName").textContent = displayName(state.me);
   updateProfilePhotoPreview(state.me.photo_url || "");
+  renderAvatarPickers();
   $("profileRole").textContent =
     (state.me.email || "") + " · " + (state.me.role === "admin" ? "Admin" : "User");
 }
@@ -688,6 +799,7 @@ async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
       state.me.photo_url = reader.result;
       $("profilePhoto").value = "";
       updateProfilePhotoPreview(reader.result);
+      renderAvatarPickers();
       msg.textContent = t("photoUploaded") + " (Demo)";
       renderPeople(); renderChats();
     };
@@ -711,6 +823,7 @@ async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
     state.me.photo_url = url;
     $("profilePhoto").value = url;
     updateProfilePhotoPreview(url);
+    renderAvatarPickers();
     msg.textContent = t("photoUploaded");
     renderPeople(); renderChats();
   } catch (err) {
@@ -724,9 +837,9 @@ function renderMessages() {
   $("chatSub").textContent = convSub(c);
   const other = c.is_group ? null
     : personById(c.memberIds.find((id) => id !== state.me.id));
-  $("chatAvatar").innerHTML = other?.photo_url
-    ? `<img class="avatar avatar-photo" src="${esc(other.photo_url)}" alt="">`
-    : `<span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>`;
+  $("chatAvatar").innerHTML = c.is_group
+    ? `<span class="avatar group">${esc(initial(convTitle(c)))}</span>`
+    : avatarHtml(other);
   const personBtn = $("chatPersonBtn");
   personBtn.disabled = !other;
   personBtn.dataset.profileView = other ? other.id : "";
@@ -747,6 +860,7 @@ function renderMessages() {
 /* ---------------- Chat actions ---------------- */
 async function openChat(convId) {
   state.openChatId = convId;
+  markRead(convId);
   $("chatView").classList.remove("hidden");
   renderMessages();
   await loadMessages(convId);
@@ -856,7 +970,7 @@ function openPersonProfile(personId) {
     [t("detailBio"), p.bio || ""]
   ].filter(([, v]) => v);
   const photo = p.photo_url
-    ? `<img class="profile-view-photo" src="${esc(p.photo_url)}" alt="">`
+    ? `<img class="profile-view-photo${isPresetAvatar(p.photo_url) ? " preset" : ""}" src="${esc(p.photo_url)}" alt="">`
     : `<span class="avatar profile-view-initial">${esc(initial(displayName(p)))}</span>`;
   openModal(t("viewProfile"), `
     ${photo}
@@ -1042,6 +1156,7 @@ $("logoutBtn").addEventListener("click", async () => {
   if (!state.demo) await sb.auth.signOut();
   closeChat(); closeModal(); stopPolling();
   $("completeProfileBackdrop").classList.add("hidden");
+  $("locPromptBackdrop").classList.add("hidden");
   if (state.realtimeChannel) { sb.removeChannel(state.realtimeChannel); state.realtimeChannel = null; }
   $("appView").classList.add("hidden");
   $("authView").classList.remove("hidden");
@@ -1051,6 +1166,9 @@ $("logoutBtn").addEventListener("click", async () => {
 document.querySelectorAll(".tabbar .tab").forEach((el) =>
   el.addEventListener("click", () => { state.tab = el.dataset.tab; render(); }));
 $("peopleSearch").addEventListener("input", renderPeople);
+$("chatSearch").addEventListener("input", (e) => {
+  state.chatSearch = e.target.value; renderChats();
+});
 document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
   el.addEventListener("click", () => { state.peopleFilter = el.dataset.filter; renderPeople(); }));
 $("newJobBtn").addEventListener("click", openJobForm);
@@ -1093,8 +1211,7 @@ $("profileForm").addEventListener("submit", async (e) => {
   if (looksLikePhone(patch.display_name)) {
     $("profileMsg").textContent = t("nameNotPhone"); return;
   }
-  if (!patch.photo_url && state.me.photo_url &&
-      !String(state.me.photo_url).startsWith("data:"))
+  if (!patch.photo_url && state.me.photo_url)
     patch.photo_url = state.me.photo_url;
   if (patch.share_location) {
     // Store rounded coordinates only (~2 decimals ≈ 1 km) for privacy.
@@ -1136,6 +1253,7 @@ function maybeShowCompleteProfile() {
   $("completePhotoMsg").textContent = "";
   updatePhotoPreview(state.me.photo_url || "",
     "completePhotoPreview", "completePhotoInitial");
+  renderAvatarPickers();
   $("completeProfileBackdrop").classList.remove("hidden");
   setTimeout(() => $("completeName").focus(), 60);
 }
@@ -1162,12 +1280,56 @@ $("completeProfileForm").addEventListener("submit", async (e) => {
     state.me.display_name = name;
     $("completeProfileBackdrop").classList.add("hidden");
     render();
+    maybeShowLocationPrompt();
     toast(t("saved") + (state.demo ? " (Demo)" : ""));
   } catch (ex) {
     err.textContent = ex.message || String(ex);
   } finally {
     btn.disabled = false;
   }
+});
+
+/* Location prompt: ask every user once on entering; Later snoozes 7 days.
+   Profile toggle remains the permanent control. */
+const LOC_SNOOZE_KEY = "myline-loc-prompt-until";
+function maybeShowLocationPrompt() {
+  if (!state.me || state.me.share_location) return;
+  if (!$("completeProfileBackdrop").classList.contains("hidden")) return;
+  try {
+    if (Number(localStorage.getItem(LOC_SNOOZE_KEY) || 0) > Date.now()) return;
+  } catch (e) { /* ignore */ }
+  $("locPromptBackdrop").classList.remove("hidden");
+}
+function snoozeLocationPrompt() {
+  try {
+    localStorage.setItem(LOC_SNOOZE_KEY, String(Date.now() + 7 * 24 * 3600 * 1000));
+  } catch (e) { /* ignore */ }
+  $("locPromptBackdrop").classList.add("hidden");
+}
+$("locLaterBtn").addEventListener("click", snoozeLocationPrompt);
+$("locPromptBackdrop").addEventListener("click", (e) => {
+  if (e.target === $("locPromptBackdrop")) snoozeLocationPrompt();
+});
+$("locAllowBtn").addEventListener("click", async () => {
+  const btn = $("locAllowBtn");
+  btn.disabled = true; btn.textContent = t("wait");
+  const coords = await new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: Math.round(pos.coords.latitude * 100) / 100,
+                         lng: Math.round(pos.coords.longitude * 100) / 100 }),
+      () => resolve(null), { timeout: 10000 });
+  });
+  btn.disabled = false; btn.textContent = t("locAllow");
+  if (!coords) { toast(t("locDenied")); snoozeLocationPrompt(); return; }
+  const patch = { share_location: true, lat: coords.lat, lng: coords.lng };
+  if (!state.demo) {
+    const { error } = await sb.from("profiles").update(patch).eq("id", state.me.id);
+    if (error) { toast(error.message); return; }
+  }
+  Object.assign(state.me, patch);
+  $("locPromptBackdrop").classList.add("hidden");
+  render(); toast(t("locOn") + (state.demo ? " (Demo)" : ""));
 });
 
 async function enterApp() {
@@ -1179,10 +1341,14 @@ async function enterApp() {
     $("loading").classList.add("hidden");
   }
   $("appView").classList.remove("hidden");
+  if (!state.demo) loadLastRead();
   subscribeRealtime();
   startPolling();
+  state.knownMatches = new Set(
+    state.people.filter((p) => isMatch(p.id)).map((p) => p.id));
   render();
   maybeShowCompleteProfile();
+  maybeShowLocationPrompt();
 }
 
 async function init() {
@@ -1220,6 +1386,7 @@ function applyLanguage() {
   setAuthMode(authMode);
   if (state.me && !$("appView").classList.contains("hidden")) {
     render();
+    renderAvatarPickers();
     if (state.openChatId) renderMessages();
     refreshProfileView();
   }
