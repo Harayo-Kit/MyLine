@@ -19,6 +19,8 @@ const state = {
   friendships: [],     // {requester_id,addressee_id,status,created_at}
   likes: [],           // {liker_id,liked_id,created_at}
   blocks: [],          // {blocker_id,blocked_id}
+  reactions: [],       // {message_id,user_id,reaction}
+  reactionFor: null,   // message id with open reaction picker
   peopleFilter: "all", // all | nearby | friends
   tab: "chats",
   openChatId: null,
@@ -274,10 +276,23 @@ async function choosePresetAvatar(url) {
   toast(t("avatarChosen") + (state.demo ? " (Demo)" : ""));
 }
 
+function myMemberRow(c) {
+  return (c.memberRows || []).find((m) => m.user_id === state.me?.id) || null;
+}
 function convTitle(c) {
+  const nick = myMemberRow(c)?.nickname;
+  if (nick && nick.trim()) return nick.trim();
   if (c.is_group) return c.title || t("groupFallback");
   const other = c.memberIds.find((id) => id !== state.me.id);
   return displayName(personById(other));
+}
+function msgPreview(m) {
+  if (!m) return "";
+  if (m.unsent_at) return t("unsentMsg");
+  if (m.kind === "image") return "🖼 " + t("photoMsg");
+  if (m.kind === "video") return "🎬 " + t("videoMsg");
+  if (m.kind === "file") return "📎 " + (m.attachment_name || t("fileMsg"));
+  return m.body || "";
 }
 function convSub(c) {
   if (c.is_group) return t("members", { n: c.memberIds.length });
@@ -316,6 +331,8 @@ function demoData() {
       created_at: new Date(now - 50 * min).toISOString() }
   ];
   state.blocks = [];
+  state.people[1].photos = [PRESET_AVATARS[16], PRESET_AVATARS[20], PRESET_AVATARS[24]];
+  state.me.photos = [];
   state.jobs = [
     { id: "j1", poster_id: "p1", title: "ထုတ်လုပ်ရေး ဝန်ထမ်း (ကျား/မ)",
       company: "ESTIVAL (Demo)", area: "Rayong", salary: "တစ်ရက် ၄၀၀ ဘတ် + OT",
@@ -350,6 +367,13 @@ function demoData() {
       { id: "m7", sender_id: "p2", body: "စာအုပ် သက်တမ်းတိုးဖို့ ဘာတွေ လိုလဲ သိလား", created_at: new Date(now - 26 * 60 * min).toISOString() }
     ]
   };
+  for (const c of state.conversations)
+    c.memberRows = c.memberIds.map((id) => ({
+      conversation_id: c.id, user_id: id, nickname: "",
+      last_read_at: id !== "me" ? new Date(now).toISOString() : null }));
+  state.messages.c1[2].pinned = true;
+  state.reactions = [{ message_id: "m2", user_id: "p1", reaction: "❤️" },
+                     { message_id: "m3", user_id: "me", reaction: "👍" }];
   refreshLastMessages();
   // Demo unread: c3 (မေမေ) not yet opened, others read.
   state.lastRead = { c1: new Date(now).toISOString(),
@@ -359,7 +383,7 @@ function refreshLastMessages() {
   for (const c of state.conversations) {
     const msgs = state.messages[c.id] || [];
     const last = msgs[msgs.length - 1];
-    c.lastMessage = last ? last.body : "";
+    c.lastMessage = last ? msgPreview(last) : "";
     c.lastAt = last ? last.created_at : null;
     c.lastSenderId = last ? last.sender_id : null;
   }
@@ -388,14 +412,15 @@ function markRead(convId) {
 async function loadAll() {
   if (state.demo) { demoData(); return; }
   const { data: { user } } = await sb.auth.getUser();
-  const [profiles, convs, members, jobs, friendships, likes, blocks] = await Promise.all([
+  const [profiles, convs, members, jobs, friendships, likes, blocks, reactions] = await Promise.all([
     sb.from("profiles").select("*").order("display_name"),
     sb.from("conversations").select("*"),
     sb.from("conversation_members").select("*"),
     sb.from("jobs").select("*").order("created_at", { ascending: false }),
     sb.from("friendships").select("*"),
     sb.from("likes").select("*"),
-    sb.from("blocks").select("*")
+    sb.from("blocks").select("*"),
+    sb.from("message_reactions").select("*")
   ]);
   for (const r of [profiles, convs, members, jobs, friendships, likes, blocks])
     if (r.error) throw r.error;
@@ -403,6 +428,7 @@ async function loadAll() {
   state.friendships = friendships.data;
   state.likes = likes.data;
   state.blocks = blocks.data;
+  state.reactions = reactions.error ? [] : reactions.data;
   state.me = profiles.data.find((p) => p.id === user.id) ||
     { id: user.id, email: user.email, display_name: user.email, factory: "", phone: "", role: "user" };
   if (!state.me.phone) {
@@ -413,7 +439,8 @@ async function loadAll() {
   state.people = profiles.data.filter((p) => p.id !== user.id);
   state.conversations = convs.data.map((c) => ({
     ...c,
-    memberIds: members.data.filter((m) => m.conversation_id === c.id).map((m) => m.user_id)
+    memberIds: members.data.filter((m) => m.conversation_id === c.id).map((m) => m.user_id),
+    memberRows: members.data.filter((m) => m.conversation_id === c.id)
   }));
   // Latest message per conversation for the chat list.
   state.messages = {};
@@ -451,7 +478,12 @@ async function refreshFromServer() {
       const chatSig = () => state.conversations.map((c) =>
         c.id + ":" + c.memberIds.join(",") + ":" + (c.lastAt || "")).join("|");
       const msgSig = () => openId
-        ? (state.messages[openId] || []).map((m) => m.id).join(",") : "";
+        ? (state.messages[openId] || []).map((m) =>
+            m.id + (m.unsent_at ? "u" : "") + (m.pinned ? "p" : "")).join(",") +
+          "|" + state.reactions.length +
+          "|" + (convById(openId)?.memberRows || [])
+            .map((m) => (m.last_read_at || "") + (m.nickname || "")).join(",")
+        : "";
       const beforeChats = chatSig(), beforeMsgs = msgSig();
       const beforeMatches = state.knownMatches;
       await loadAll();
@@ -487,8 +519,17 @@ function subscribeRealtime() {
           if (!list.some((x) => x.id === m.id)) list.push(m);
           refreshLastMessages();
           renderChats();
-          if (state.openChatId === m.conversation_id) renderMessages();
+          if (state.openChatId === m.conversation_id) { renderMessages(); markSeen(m.conversation_id); }
         })
+    .on("postgres_changes",
+        { event: "UPDATE", schema: "public", table: "messages" },
+        () => refreshFromServer())
+    .on("postgres_changes",
+        { event: "*", schema: "public", table: "message_reactions" },
+        () => refreshFromServer())
+    .on("postgres_changes",
+        { event: "UPDATE", schema: "public", table: "conversation_members" },
+        () => refreshFromServer())
     .on("postgres_changes",
         { event: "INSERT", schema: "public", table: "conversations" },
         () => refreshFromServer())
@@ -548,14 +589,20 @@ function renderChats() {
           : `data-chat="${c.id}"`;
         const unread = isUnread(c);
         const mine = c.lastSenderId === state.me.id;
+        const seenTick = mine && c.lastAt && (c.memberRows || [])
+          .some((m) => m.user_id !== state.me.id &&
+            m.last_read_at && m.last_read_at >= c.lastAt);
+        const hasPinned = (state.messages[c.id] || [])
+          .some((m) => m.pinned && !m.unsent_at);
         const preview = c.lastMessage
-          ? (mine ? "✓ " : "") + c.lastMessage : convSub(c);
+          ? (mine ? (seenTick ? "✓✓ " : "✓ ") : "") + c.lastMessage
+          : convSub(c);
         return `
       <div class="row chat-row${unread ? " unread" : ""}">
         <button class="chat-row-person" ${personTap}>
           <span class="chat-avatar-wrap">${avatar}${unread ? '<span class="unread-dot"></span>' : ""}</span>
           <span class="row-main">
-            <span class="row-name">${esc(convTitle(c))}</span>
+            <span class="row-name">${hasPinned ? "📌 " : ""}${esc(convTitle(c))}</span>
             <span class="row-sub">${esc(preview)}</span>
           </span>
         </button>
@@ -969,6 +1016,56 @@ async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
   }
 }
 
+const REACTION_CHOICES = ["❤️", "👍", "😂", "😮", "😢", "🙏"];
+function linkify(text) {
+  return esc(text).replace(/(https?:\/\/[^\s<]+)/g,
+    '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+function msgContentHtml(m) {
+  if (m.unsent_at) return `<span class="unsent">${esc(t("unsentMsg"))}</span>`;
+  let html = "";
+  if (m.kind === "image" && m.attachment_url)
+    html += `<a href="${esc(m.attachment_url)}" target="_blank" rel="noopener noreferrer">` +
+      `<img class="att-img" src="${esc(m.attachment_url)}" alt="${esc(m.attachment_name || t("photoMsg"))}"></a>`;
+  else if (m.kind === "video" && m.attachment_url)
+    html += `<video class="att-video" src="${esc(m.attachment_url)}" controls playsinline></video>`;
+  else if (m.kind === "file" && m.attachment_url)
+    html += `<a class="att-file" href="${esc(m.attachment_url)}" target="_blank" rel="noopener noreferrer" download>` +
+      `📎 ${esc(m.attachment_name || t("fileMsg"))}<span class="att-dl">${esc(t("download"))}</span></a>`;
+  const body = (m.body || "").trim();
+  const isFileName = m.attachment_url && body === (m.attachment_name || "");
+  if (body && !isFileName) {
+    const urlOnly = /^https?:\/\/\S+$/.test(body);
+    if (urlOnly) {
+      let host = body; try { host = new URL(body).hostname; } catch (e) {}
+      html += `<a class="link-card" href="${esc(body)}" target="_blank" rel="noopener noreferrer">` +
+        `<span class="link-host">🔗 ${esc(host)}</span>` +
+        `<span class="link-url">${esc(body)}</span>` +
+        `<span class="att-dl">${esc(t("openLink"))}</span></a>`;
+    } else html += `<span class="msg-text">${linkify(body)}</span>`;
+  }
+  return html;
+}
+function reactionsHtml(m) {
+  const rs = state.reactions.filter((r) => r.message_id === m.id);
+  if (!rs.length) return "";
+  const counts = {};
+  for (const r of rs) counts[r.reaction] = (counts[r.reaction] || 0) + 1;
+  return `<span class="msg-reactions">` + Object.entries(counts).map(([e, n]) =>
+    `<span class="reaction-pill${rs.some((r) => r.reaction === e && r.user_id === state.me.id) ? " mine" : ""}">${e}${n > 1 ? " " + n : ""}</span>`
+  ).join("") + `</span>`;
+}
+function seenLabel(c, msgs) {
+  const mine = msgs.filter((m) => m.sender_id === state.me.id && !m.unsent_at);
+  if (!mine.length) return "";
+  const last = mine[mine.length - 1];
+  const others = (c.memberRows || []).filter((m) => m.user_id !== state.me.id);
+  const seenCount = others.filter((m) =>
+    m.last_read_at && m.last_read_at >= last.created_at).length;
+  if (!seenCount) return "";
+  return `<div class="seen-label">${esc(c.is_group
+    ? t("seenBy", { n: seenCount }) : t("seen"))}</div>`;
+}
 function renderMessages() {
   const c = convById(state.openChatId); if (!c) return;
   $("chatTitle").textContent = convTitle(c);
@@ -984,21 +1081,193 @@ function renderMessages() {
   personBtn.setAttribute("aria-label", other
     ? t("viewProfile") + ": " + displayName(other) : convTitle(c));
   const msgs = state.messages[c.id] || [];
-  $("messageList").innerHTML = msgs.length ? msgs.map((m) => {
+  const pinned = msgs.filter((m) => m.pinned && !m.unsent_at);
+  const banner = $("pinnedBanner");
+  if (pinned.length) {
+    const pm = pinned[pinned.length - 1];
+    banner.innerHTML = `📌 <b>${esc(t("pinnedLabel"))}</b> · ${esc(msgPreview(pm))}`;
+    banner.classList.remove("hidden");
+    banner.onclick = () => document
+      .querySelector(`[data-msg-row="${pm.id}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else banner.classList.add("hidden");
+  $("messageList").innerHTML = (msgs.length ? msgs.map((m) => {
     const mine = m.sender_id === state.me.id;
+    const sender = mine ? state.me : personById(m.sender_id);
     const who = !mine && c.is_group
-      ? `<span class="who">${esc(displayName(personById(m.sender_id)))}</span>` : "";
-    return `<div class="bubble ${mine ? "me" : "them"}">${who}${esc(m.body)}` +
-           `<span class="when">${esc(fmtTime(m.created_at))}</span></div>`;
-  }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`;
+      ? `<span class="who">${esc(displayName(sender))}</span>` : "";
+    const picker = state.reactionFor === m.id
+      ? `<span class="reaction-picker">` + REACTION_CHOICES.map((e) =>
+          `<button type="button" class="reaction-btn" data-react="${m.id}" data-emoji="${e}">${e}</button>`
+        ).join("") + `</span>` : "";
+    const actions = m.unsent_at ? "" :
+      `<span class="msg-actions">` +
+      `<button type="button" data-react-toggle="${m.id}" aria-label="${esc(t("react"))}">☺</button>` +
+      `<button type="button" data-pin="${m.id}">${esc(m.pinned ? t("unpin") : t("pin"))}</button>` +
+      (mine ? `<button type="button" data-unsend="${m.id}">${esc(t("unsend"))}</button>` : "") +
+      `</span>`;
+    return `<div class="msg-row${mine ? " mine" : ""}" data-msg-row="${m.id}">` +
+      `<span class="msg-avatar">${avatarHtml(sender)}</span>` +
+      `<span class="msg-wrap"><span class="bubble ${mine ? "me" : "them"}">${who}${msgContentHtml(m)}` +
+      `<span class="when">${esc(fmtTime(m.created_at))}</span></span>` +
+      reactionsHtml(m) + picker + actions + `</span></div>`;
+  }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`) + seenLabel(c, msgs);
   const list = $("messageList");
   list.scrollTop = list.scrollHeight;
+  list.querySelectorAll("[data-react-toggle]").forEach((el) =>
+    el.addEventListener("click", () => {
+      state.reactionFor = state.reactionFor === el.dataset.reactToggle
+        ? null : el.dataset.reactToggle;
+      renderMessages();
+    }));
+  list.querySelectorAll("[data-react]").forEach((el) =>
+    el.addEventListener("click", () => reactAction(el.dataset.react, el.dataset.emoji)));
+  list.querySelectorAll("[data-pin]").forEach((el) =>
+    el.addEventListener("click", () => pinAction(el.dataset.pin)));
+  list.querySelectorAll("[data-unsend]").forEach((el) =>
+    el.addEventListener("click", () => unsendAction(el.dataset.unsend)));
+}
+
+/* Seen receipts: stamp my member row; the other side sees "မြင်ပြီ". */
+let lastSeenSent = 0;
+async function markSeen(convId) {
+  const c = convById(convId); if (!c) return;
+  const nowIso = new Date().toISOString();
+  const row = myMemberRow(c); if (row) row.last_read_at = nowIso;
+  if (state.demo || Date.now() - lastSeenSent < 3000) return;
+  lastSeenSent = Date.now();
+  await sb.from("conversation_members").update({ last_read_at: nowIso })
+    .eq("conversation_id", convId).eq("user_id", state.me.id);
+}
+async function reactAction(messageId, emoji) {
+  state.reactionFor = null;
+  const existing = state.reactions.find((r) =>
+    r.message_id === messageId && r.user_id === state.me.id);
+  if (state.demo) {
+    state.reactions = state.reactions.filter((r) => r !== existing);
+    if (!existing || existing.reaction !== emoji)
+      state.reactions.push({ message_id: messageId, user_id: state.me.id, reaction: emoji });
+    renderMessages(); return;
+  }
+  if (existing && existing.reaction === emoji) {
+    const { error } = await sb.from("message_reactions").delete()
+      .eq("message_id", messageId).eq("user_id", state.me.id);
+    if (error) { toast(error.message); return; }
+  } else {
+    const { error } = await sb.from("message_reactions")
+      .upsert({ message_id: messageId, user_id: state.me.id, reaction: emoji });
+    if (error) { toast(error.message); return; }
+  }
+  await refreshFromServer(); renderMessages();
+}
+async function pinAction(messageId) {
+  const c = convById(state.openChatId);
+  const m = (state.messages[c.id] || []).find((x) => x.id === messageId);
+  if (!m) return;
+  if (state.demo) { m.pinned = !m.pinned; renderMessages(); return; }
+  const { error } = await sb.from("messages")
+    .update({ pinned: !m.pinned }).eq("id", messageId);
+  if (error) { toast(error.message); return; }
+  m.pinned = !m.pinned; renderMessages();
+}
+async function unsendAction(messageId) {
+  const c = convById(state.openChatId);
+  const m = (state.messages[c.id] || []).find((x) => x.id === messageId);
+  if (!m) return;
+  if (state.demo) {
+    m.unsent_at = new Date().toISOString(); m.pinned = false;
+    refreshLastMessages(); renderMessages(); renderChats(); return;
+  }
+  const { error } = await sb.from("messages")
+    .update({ unsent_at: new Date().toISOString(), body: "(unsent)",
+              attachment_url: null, pinned: false })
+    .eq("id", messageId).eq("sender_id", state.me.id);
+  if (error) { toast(error.message); return; }
+  await loadMessages(c.id); renderMessages(); renderChats();
+}
+async function sendAttachment(file) {
+  const convId = state.openChatId; if (!convId || !file) return;
+  if (file.size > 25 * 1024 * 1024) { toast(t("fileTooLarge")); return; }
+  const kind = file.type.startsWith("image/") ? "image"
+    : file.type.startsWith("video/") ? "video" : "file";
+  if (state.demo) {
+    const url = await new Promise((res) => {
+      const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file);
+    });
+    (state.messages[convId] ||= []).push({
+      id: "m" + Date.now(), sender_id: state.me.id, body: file.name, kind,
+      attachment_url: url, attachment_name: file.name,
+      created_at: new Date().toISOString() });
+    refreshLastMessages(); renderMessages(); renderChats(); return;
+  }
+  toast(t("uploading"));
+  const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-80);
+  const path = state.me.id + "/" + Date.now() + "-" + safe;
+  const up = await sb.storage.from("chat-files").upload(path, file);
+  if (up.error) { toast(up.error.message); return; }
+  const url = sb.storage.from("chat-files").getPublicUrl(path).data.publicUrl;
+  const { data, error } = await sb.from("messages").insert({
+    conversation_id: convId, sender_id: state.me.id, body: file.name, kind,
+    attachment_url: url, attachment_name: file.name, attachment_size: file.size
+  }).select().single();
+  if (error) { toast(error.message); return; }
+  const list = (state.messages[convId] ||= []);
+  if (!list.some((x) => x.id === data.id)) list.push(data);
+  refreshLastMessages(); renderMessages(); renderChats();
+}
+function openChatMenu() {
+  const c = convById(state.openChatId); if (!c) return;
+  const other = c.is_group ? null
+    : personById(c.memberIds.find((id) => id !== state.me.id));
+  const nick = myMemberRow(c)?.nickname || "";
+  openModal(t("chatMenu"), `
+    <div class="nickname-row">
+      <label><span>${esc(t("nicknameLabel"))}</span>
+        <input type="text" id="nicknameInput" maxlength="40"
+          placeholder="${esc(t("nicknamePh"))}" value="${esc(nick)}"></label>
+      <button class="btn btn-primary" id="nicknameSave">${esc(t("nicknameSave"))}</button>
+    </div>
+    ${other ? `<div class="card-actions">
+      <button class="btn" id="menuProfile">${esc(t("viewProfile"))}</button>
+      ${isBlocked(other.id)
+        ? `<button class="btn" id="menuUnblock">${esc(t("unblock"))}</button>`
+        : `<button class="btn btn-danger" id="menuBlock">${esc(t("block"))}</button>`}
+    </div>` : ""}`);
+  $("nicknameSave").addEventListener("click", async () => {
+    const value = $("nicknameInput").value.trim();
+    if (state.demo) {
+      const row = myMemberRow(c); if (row) row.nickname = value;
+    } else {
+      const { error } = await sb.from("conversation_members")
+        .update({ nickname: value })
+        .eq("conversation_id", c.id).eq("user_id", state.me.id);
+      if (error) { toast(error.message); return; }
+      const row = myMemberRow(c); if (row) row.nickname = value;
+    }
+    closeModal(); renderMessages(); renderChats(); toast(t("nicknameSaved"));
+  });
+  if (other) {
+    $("menuProfile").addEventListener("click", () => openPersonProfile(other.id));
+    $("menuBlock")?.addEventListener("click", () => blockAction(other.id));
+    $("menuUnblock")?.addEventListener("click", async () => {
+      if (state.demo) {
+        state.blocks = state.blocks.filter((b) => b.blocked_id !== other.id);
+      } else {
+        const { error } = await sb.from("blocks").delete()
+          .eq("blocker_id", state.me.id).eq("blocked_id", other.id);
+        if (error) { toast(error.message); return; }
+        await loadAll();
+      }
+      closeModal(); render();
+      toast(t("unblockedToast", { name: displayName(other) }));
+    });
+  }
 }
 
 /* ---------------- Chat actions ---------------- */
 async function openChat(convId) {
   state.openChatId = convId;
-  markRead(convId);
+  markRead(convId); markSeen(convId);
   $("chatView").classList.remove("hidden");
   renderMessages();
   await loadMessages(convId);
@@ -1118,6 +1387,11 @@ function openPersonProfile(personId) {
         <span class="profile-detail-label">${esc(label)}</span>
         <span class="profile-detail-value">${esc(v)}</span>
       </div>`).join("")}</div>` : ""}
+    ${(Array.isArray(p.photos) && p.photos.length) ? `
+    <p class="avatar-pick-label">${esc(t("photosLabel"))}</p>
+    <div class="gallery-grid">${p.photos.map((u) => `
+      <a class="gallery-item" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
+        <img src="${esc(u)}" alt=""></a>`).join("")}</div>` : ""}
     <div class="profile-view-actions">
       <button class="btn btn-primary btn-chat" data-profile-chat="${p.id}">${t("chatBtn")}</button>
       ${likeButton(p, "data-profile-like")}
@@ -1300,6 +1574,188 @@ $("logoutBtn").addEventListener("click", async () => {
   $("authView").classList.remove("hidden");
 });
 
+
+/* ---------------- Profile gallery (up to 10 photos) ---------------- */
+const myPhotos = () => Array.isArray(state.me?.photos) ? state.me.photos : [];
+async function saveMyPhotos(photos) {
+  if (!state.demo) {
+    const { error } = await sb.from("profiles")
+      .update({ photos }).eq("id", state.me.id);
+    if (error) { toast(error.message); return false; }
+  }
+  state.me.photos = photos;
+  renderGallery();
+  return true;
+}
+function renderGallery() {
+  const grid = $("galleryGrid"); if (!grid || !state.me) return;
+  const photos = myPhotos();
+  grid.innerHTML = photos.map((u, i) => `
+    <span class="gallery-item">
+      <img src="${esc(u)}" alt="" data-gallery-main="${i}">
+      ${state.me.photo_url === u
+        ? `<span class="gallery-main-badge">${esc(t("galleryMain"))}</span>` : ""}
+      <button type="button" class="gallery-del" data-gallery-del="${i}" aria-label="Delete">✕</button>
+    </span>`).join("") +
+    (photos.length < 10
+      ? `<label class="gallery-add" for="galleryFile">${esc(t("galleryAdd"))}</label>`
+      : "");
+  grid.querySelectorAll("[data-gallery-del]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const next = myPhotos().filter((_, i) => i !== Number(el.dataset.galleryDel));
+      await saveMyPhotos(next);
+    }));
+  grid.querySelectorAll("[data-gallery-main]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const url = myPhotos()[Number(el.dataset.galleryMain)];
+      if (!state.demo) {
+        const { error } = await sb.from("profiles")
+          .update({ photo_url: url }).eq("id", state.me.id);
+        if (error) { toast(error.message); return; }
+      }
+      state.me.photo_url = url;
+      updateProfilePhotoPreview(url); renderGallery(); renderChats(); renderPeople();
+      toast(t("photoUploaded"));
+    }));
+}
+async function handleGalleryFiles(files) {
+  const room = 10 - myPhotos().length;
+  if (room <= 0) { toast(t("galleryFull")); return; }
+  const chosen = [...files].slice(0, room);
+  const urls = [];
+  for (const file of chosen) {
+    if (!file.type.startsWith("image/")) continue;
+    if (file.size > 5 * 1024 * 1024) { toast(t("photoTooLarge")); continue; }
+    if (state.demo) {
+      urls.push(await new Promise((res) => {
+        const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file);
+      }));
+    } else {
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = state.me.id + "/gallery-" + Date.now() + "-" +
+        Math.random().toString(36).slice(2, 8) + "." + ext;
+      const up = await sb.storage.from("avatars").upload(path, file);
+      if (up.error) { toast(up.error.message); continue; }
+      urls.push(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl);
+    }
+  }
+  if (urls.length) await saveMyPhotos([...myPhotos(), ...urls].slice(0, 10));
+}
+
+
+/* ---------------- Voice / video calls (WebRTC, 1-to-1) ----------------
+   Signaling over a Supabase Realtime broadcast channel; media is
+   peer-to-peer with public STUN. No TURN server yet, so calls may fail
+   on some strict NAT/mobile networks. */
+const callState = { pc: null, stream: null, peerId: null, video: false,
+                    channel: null, pendingOffer: null, iceQueue: [] };
+function callSignal(type, payload) {
+  callState.channel?.send({ type: "broadcast", event: "call",
+    payload: { type, from: state.me.id, to: callState.peerId, ...payload } });
+}
+function showCallUi(person, status, incoming = false) {
+  $("callOverlay").classList.remove("hidden");
+  $("callAvatar").innerHTML = avatarHtml(person, "call-avatar-img");
+  $("callName").textContent = displayName(person);
+  $("callStatus").textContent = status;
+  $("callAccept").classList.toggle("hidden", !incoming);
+  $("callMute").classList.toggle("hidden", incoming);
+  $("remoteVideo").classList.toggle("hidden", !callState.video);
+  $("localVideo").classList.toggle("hidden", !callState.video);
+}
+function endCall(notify = true) {
+  if (notify && callState.peerId) callSignal("hangup", {});
+  callState.pc?.close(); callState.pc = null;
+  callState.stream?.getTracks().forEach((tr) => tr.stop());
+  callState.stream = null; callState.peerId = null;
+  callState.pendingOffer = null; callState.iceQueue = [];
+  $("remoteVideo").srcObject = null; $("localVideo").srcObject = null;
+  $("callOverlay").classList.add("hidden");
+}
+async function makePeer() {
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  callState.pc = pc;
+  pc.onicecandidate = (e) => {
+    if (e.candidate) callSignal("ice", { candidate: e.candidate.toJSON() });
+  };
+  pc.ontrack = (e) => { $("remoteVideo").srcObject = e.streams[0]; };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected")
+      $("callStatus").textContent = t("callConnected");
+    if (["failed", "disconnected", "closed"].includes(pc.connectionState)
+        && callState.pc === pc) { toast(t("callEnded")); endCall(false); }
+  };
+  callState.stream = await navigator.mediaDevices.getUserMedia({
+    audio: true, video: callState.video });
+  callState.stream.getTracks().forEach((tr) => pc.addTrack(tr, callState.stream));
+  if (callState.video) $("localVideo").srcObject = callState.stream;
+  return pc;
+}
+async function startCall(video) {
+  const c = convById(state.openChatId); if (!c) return;
+  if (c.is_group) { toast(t("callGroupOnly")); return; }
+  if (state.demo) { toast(t("callDemo")); return; }
+  const otherId = c.memberIds.find((id) => id !== state.me.id);
+  callState.peerId = otherId; callState.video = video;
+  showCallUi(personById(otherId),
+    (video ? t("callVideo") : t("callVoice")) + " · " + t("calling"));
+  try {
+    const pc = await makePeer();
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    callSignal("offer", { sdp: pc.localDescription.toJSON(), video });
+  } catch (e) { toast(t("callFailed")); endCall(false); }
+}
+async function acceptCall() {
+  const offer = callState.pendingOffer; if (!offer) return;
+  callState.pendingOffer = null;
+  $("callAccept").classList.add("hidden");
+  $("callMute").classList.remove("hidden");
+  try {
+    const pc = await makePeer();
+    await pc.setRemoteDescription(offer.sdp);
+    for (const cand of callState.iceQueue)
+      await pc.addIceCandidate(cand).catch(() => {});
+    callState.iceQueue = [];
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    callSignal("answer", { sdp: pc.localDescription.toJSON() });
+  } catch (e) { toast(t("callFailed")); endCall(); }
+}
+function subscribeCalls() {
+  if (state.demo || callState.channel) return;
+  callState.channel = sb.channel("myline-calls")
+    .on("broadcast", { event: "call" }, async ({ payload }) => {
+      if (!payload || payload.to !== state.me.id) return;
+      if (payload.type === "offer") {
+        if (callState.pc) { // busy
+          const keep = callState.peerId;
+          callState.peerId = payload.from; callSignal("hangup", {});
+          callState.peerId = keep; return;
+        }
+        callState.peerId = payload.from;
+        callState.video = !!payload.video;
+        callState.pendingOffer = payload;
+        showCallUi(personById(payload.from),
+          (callState.video ? t("callVideo") : t("callVoice")) +
+          " · " + t("callIncoming"), true);
+      } else if (payload.type === "answer" && callState.pc) {
+        await callState.pc.setRemoteDescription(payload.sdp).catch(() => {});
+        for (const cand of callState.iceQueue)
+          await callState.pc.addIceCandidate(cand).catch(() => {});
+        callState.iceQueue = [];
+      } else if (payload.type === "ice") {
+        if (callState.pc?.remoteDescription)
+          await callState.pc.addIceCandidate(payload.candidate).catch(() => {});
+        else callState.iceQueue.push(payload.candidate);
+      } else if (payload.type === "hangup") {
+        toast(t("callEnded")); endCall(false);
+      }
+    })
+    .subscribe();
+}
+
 /* ---------------- Wiring ---------------- */
 document.querySelectorAll(".tabbar .tab").forEach((el) =>
   el.addEventListener("click", () => { state.tab = el.dataset.tab; render(); }));
@@ -1311,7 +1767,31 @@ document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
   el.addEventListener("click", () => { state.peopleFilter = el.dataset.filter; renderPeople(); }));
 $("newJobBtn").addEventListener("click", openJobForm);
 $("newGroupBtn").addEventListener("click", openGroupForm);
+document.querySelectorAll("[data-profile-panel]").forEach((el) =>
+  el.addEventListener("click", () => {
+    const panel = $("panel-" + el.dataset.profilePanel);
+    const wasHidden = panel.classList.contains("hidden");
+    document.querySelectorAll(".profile-panel")
+      .forEach((x) => x.classList.add("hidden"));
+    if (wasHidden) panel.classList.remove("hidden");
+    if (el.dataset.profilePanel === "photos") renderGallery();
+  }));
+$("galleryFile").addEventListener("change", (e) => {
+  handleGalleryFiles(e.target.files); e.target.value = "";
+});
 $("chatBack").addEventListener("click", closeChat);
+$("chatMenuBtn").addEventListener("click", openChatMenu);
+$("voiceCallBtn").addEventListener("click", () => startCall(false));
+$("videoCallBtn").addEventListener("click", () => startCall(true));
+$("callAccept").addEventListener("click", acceptCall);
+$("callHangup").addEventListener("click", () => endCall(true));
+$("callMute").addEventListener("click", () => {
+  callState.stream?.getAudioTracks().forEach((tr) => { tr.enabled = !tr.enabled; });
+});
+$("attachFile").addEventListener("change", (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (f) sendAttachment(f);
+});
 $("chatPersonBtn").addEventListener("click", (e) => {
   const id = e.currentTarget.dataset.profileView;
   if (id) openPersonProfile(id);
@@ -1481,6 +1961,7 @@ async function enterApp() {
   $("appView").classList.remove("hidden");
   if (!state.demo) loadLastRead();
   subscribeRealtime();
+  subscribeCalls();
   startPolling();
   state.knownMatches = new Set(
     state.people.filter((p) => isMatch(p.id)).map((p) => p.id));

@@ -144,14 +144,32 @@
           <span data-i18n="photoChoose">ပုံရွေးပြီး တင်ရန်</span>
         </label>
         <p class="meta" id="profilePhotoMsg"></p>
+      </div>
+      <nav class="profile-menu">
+        <button type="button" class="profile-menu-btn" data-profile-panel="edit"><span data-i18n="menuEdit">✏️ ကိုယ့်အချက်အလက် ပြင်ရန်</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="photos"><span data-i18n="menuPhotos">🖼 ဓာတ်ပုံများ (၁၀ ပုံအထိ)</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="avatar"><span data-i18n="menuAvatar">🎭 Avatar ရွေးရန်</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="theme"><span data-i18n="menuTheme">🎨 Theme ရွေးရန်</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="language"><span data-i18n="menuLanguage">🌐 ဘာသာစကား</span><span>›</span></button>
+      </nav>
+      <div class="profile-panel hidden" id="panel-avatar">
         <p class="avatar-pick-label" data-i18n="avatarPickLabel">ကိုယ့်ပုံ မတင်ချင်ရင် ဒီရုပ်ပုံလေးတွေ ရွေးပါ</p>
         <div class="avatar-picker" id="profileAvatarPicker"></div>
       </div>
+      <div class="profile-panel hidden" id="panel-photos">
+        <p class="meta" data-i18n="galleryHint">ပုံကို နှိပ်ရင် အဓိကပုံ ဖြစ်မယ်။ ✕ နှိပ်ရင် ဖျက်မယ်။</p>
+        <div class="gallery-grid" id="galleryGrid"></div>
+        <input type="file" id="galleryFile" accept="image/*" multiple class="hidden">
+        <p class="meta" id="galleryMsg"></p>
+      </div>
+      <div class="profile-panel hidden" id="panel-language">
       <label><span data-i18n="language">ဘာသာစကား · Language</span></label>
       <div class="lang-toggle" role="group" aria-label="Language">
       <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
       <button type="button" data-lang="en" class="lang-btn">English</button>
     </div>
+      </div>
+      <div class="profile-panel hidden" id="panel-theme">
       <label><span data-i18n="theme">အရောင်ပုံစံ · Theme</span></label>
       <div class="theme-picker" id="themePicker">
         <button type="button" class="theme-swatch" aria-label="ပန်းရောင်" data-theme-pick="pink"><span class="theme-preview preview-pink"><span class="theme-preview-bar"></span><span class="theme-preview-dot"></span></span><span class="theme-swatch-name"><span class="theme-dot dot-pink"></span><span class="theme-check">✓</span></span></button>
@@ -186,6 +204,8 @@
         </div>
         <button type="button" class="btn accent-reset" id="accentReset" data-i18n="accentReset">အရောင် ပြန်ချိန်ရန်</button>
       </div>
+      </div>
+      <div class="profile-panel hidden" id="panel-edit">
       <p id="profileNameHint" class="name-hint hidden" data-i18n="profileNameHint">⚠ နာမည် မထည့်ရသေးပါ။ အမည်အကွက်မှာ ကိုယ့်နာမည်ထည့်ပြီး သိမ်းပါ — ဒါမှ သူငယ်ချင်းတွေက ရှာတွေ့မှာပါ။</p>
       <label><span data-i18n="nameLabel">အမည် · Name</span> <input type="text" id="profileName" required></label>
       <label><span data-i18n="factoryLabel">စက်ရုံ / အလုပ်နေရာ · Factory</span>
@@ -227,6 +247,7 @@
       <p class="meta" id="profileRole"></p>
       <button class="btn btn-primary btn-big" type="submit" data-i18n="save">သိမ်းရန် · Save</button>
       <p id="profileMsg" class="ok"></p>
+      </div>
     </form>
   </section>
 
@@ -238,9 +259,15 @@
         <span id="chatAvatar"></span>
         <span class="chat-person-text"><h2 id="chatTitle"></h2><p id="chatSub" class="meta"></p></span>
       </button>
+      <button id="voiceCallBtn" type="button" class="btn btn-ghost btn-big-tap chat-menu-btn" aria-label="Voice call">📞</button>
+      <button id="videoCallBtn" type="button" class="btn btn-ghost btn-big-tap chat-menu-btn" aria-label="Video call">🎥</button>
+      <button id="chatMenuBtn" type="button" class="btn btn-ghost btn-big-tap chat-menu-btn" aria-label="Chat options">⋮</button>
     </header>
+    <div id="pinnedBanner" class="pinned-banner hidden"></div>
     <div id="messageList" class="messages"></div>
     <form id="sendForm" class="send-bar">
+      <label class="attach-btn" for="attachFile" aria-label="Attach">＋</label>
+      <input type="file" id="attachFile" class="hidden">
       <input id="messageInput" type="text" data-i18n-ph="messagePh" placeholder="စာရေးပါ… · พิมพ์ข้อความ" autocomplete="off" maxlength="4000">
       <button class="btn btn-primary btn-big-tap" type="submit" data-i18n="send">ပို့ရန်</button>
     </form>
@@ -304,6 +331,21 @@
     <p class="meta" data-i18n="locPromptBody">တည်နေရာ မျှဝေထားရင် အနီးနားက သူငယ်ချင်းအသစ်တွေကို တွေ့နိုင်ပြီး သူတို့လည်း ကိုယ့်ကို တွေ့နိုင်မယ်။</p>
     <button id="locAllowBtn" class="btn btn-primary btn-big" data-i18n="locAllow">တည်နေရာ မျှဝေရန်</button>
     <button id="locLaterBtn" class="btn btn-ghost btn-big" data-i18n="locLater">နောက်မှ</button>
+  </div>
+</div>
+
+<div id="callOverlay" class="call-overlay hidden">
+  <div class="call-card">
+    <div id="callAvatar"></div>
+    <h3 id="callName"></h3>
+    <p class="meta" id="callStatus"></p>
+    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="localVideo" autoplay playsinline muted></video>
+    <div class="call-actions">
+      <button id="callAccept" class="btn btn-primary btn-big hidden" data-i18n="callAccept">လက်ခံရန်</button>
+      <button id="callMute" class="btn hidden" data-i18n="callMute">အသံပိတ်</button>
+      <button id="callHangup" class="btn btn-danger btn-big" data-i18n="callHangup">ချရန်</button>
+    </div>
   </div>
 </div>
 

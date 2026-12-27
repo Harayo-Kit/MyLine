@@ -141,8 +141,9 @@ redeploys automatically if connected to GitHub.
 
 ## Limitations / next steps
 
-- No photo/file sending in chat (profile photo upload works), voice/video
-  calls, stickers, or push notifications yet — friend requests, likes and
+- Chat supports photo/video/file attachments (25 MB, `chat-files` bucket),
+  link cards, reactions, pin, unsend, seen receipts and per-chat nicknames.
+  No voice/video calls, stickers, or push notifications yet — friend requests, likes and
   matches have no push notification.
 - Phone login has no SMS OTP verification yet (paid provider needed later).
 - Block/report exist, but there is no admin moderation UI yet — reports must
@@ -151,3 +152,11 @@ redeploys automatically if connected to GitHub.
 - Play Store: wrap this web app (e.g. TWA) after the web version is tested;
   a Google Play developer account (one-time 25 USD) and a privacy policy
   page will be needed.
+
+## Chat upgrade schema
+
+Run `supabase/chat-upgrade.sql` once on the live project (or re-run the
+whole `supabase/schema.sql`): message kind/attachment/unsent/pinned
+columns, member nickname + last_read_at, message_reactions table with
+RLS, and the public-read `chat-files` storage bucket (25 MB).
+Attachment links are public URLs — do not send sensitive files.
