@@ -241,32 +241,89 @@
       if (!m || m.unsent_at || m.kind === "system") return;
       if (F.searchQuery && (m.body || "").toLowerCase().includes(F.searchQuery))
         row.classList.add("search-hit");
-      const actions = row.querySelector(".msg-actions");
-      if (!actions || actions.dataset.feat) return;
-      actions.dataset.feat = "1";
-      const mine = m.sender_id === state.me.id;
-      actions.insertAdjacentHTML("beforeend",
-        `<button type="button" data-feat-reply="${m.id}">${esc(t("reply"))}</button>` +
-        `<button type="button" data-feat-forward="${m.id}">${esc(t("forward"))}</button>` +
-        (mine && (!m.kind || m.kind === "text")
-          ? `<button type="button" data-feat-edit="${m.id}">${esc(t("editMsg"))}</button>` : "") +
-        (m.body && (!m.kind || m.kind === "text")
-          ? `<button type="button" data-feat-translate="${m.id}">${esc(t("translate"))}</button>` : ""));
+      attachLongPress(row, m);
     });
-    list.querySelectorAll("[data-feat-reply]").forEach((el) =>
-      el.addEventListener("click", () => {
-        F.replyTo = (state.messages[c.id] || []).find((x) => x.id === el.dataset.featReply);
-        renderReplyBar(); $("messageInput").focus();
-      }));
-    list.querySelectorAll("[data-feat-forward]").forEach((el) =>
-      el.addEventListener("click", () => forwardModal(el.dataset.featForward)));
-    list.querySelectorAll("[data-feat-edit]").forEach((el) =>
-      el.addEventListener("click", () => editModal(el.dataset.featEdit)));
-    list.querySelectorAll("[data-feat-translate]").forEach((el) =>
-      el.addEventListener("click", () => translateMsg(el.dataset.featTranslate)));
     list.querySelectorAll("[data-contact-chat]").forEach((el) =>
       el.addEventListener("click", () => startDirectChat(el.dataset.contactChat)));
   };
+
+  /* Long-press (or right-click) a bubble -> action sheet. Nothing is
+     shown inline under messages any more. */
+  function attachLongPress(row, m) {
+    const bubble = row.querySelector(".bubble");
+    if (!bubble) return;
+    bubble.classList.add("msg-pressable");
+    let timer = null, startX = 0, startY = 0, fired = false;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    bubble.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("a,button,audio,video,input,textarea,select")) return;
+      fired = false; startX = e.clientX; startY = e.clientY;
+      cancel();
+      timer = setTimeout(() => {
+        fired = true;
+        if (navigator.vibrate) navigator.vibrate(12);
+        bubble.classList.add("msg-pressed");
+        setTimeout(() => bubble.classList.remove("msg-pressed"), 220);
+        openMsgActions(m);
+      }, 450);
+    });
+    bubble.addEventListener("pointermove", (e) => {
+      if (Math.abs(e.clientX - startX) > 10 ||
+          Math.abs(e.clientY - startY) > 10) cancel();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((ev) =>
+      bubble.addEventListener(ev, cancel));
+    bubble.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("a,audio,video")) return;
+      e.preventDefault(); cancel(); openMsgActions(m);
+    });
+    /* Swallow the click that follows a long-press so links don't fire. */
+    bubble.addEventListener("click", (e) => {
+      if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; }
+    }, true);
+  }
+  function openMsgActions(m) {
+    const mine = m.sender_id === state.me.id;
+    const isText = !m.kind || m.kind === "text";
+    const item = (key, icon, label, danger) =>
+      `<button type="button" class="msg-act-item${danger ? " danger" : ""}" data-msg-act="${key}">` +
+      `<span class="msg-act-icon">${icon}</span><span>${esc(label)}</span></button>`;
+    openModal(t("msgActions"),
+      `<div class="msg-act-preview">${esc(msgPreview(m).slice(0, 140))}</div>` +
+      `<div class="msg-act-reactions">` + REACTION_CHOICES.map((e) =>
+        `<button type="button" class="msg-act-react" data-msg-react="${e}" aria-label="${esc(t("react"))} ${e}">${e}</button>`
+      ).join("") + `</div>` +
+      `<div class="msg-act-grid">` +
+      item("reply", "↩️", t("reply")) +
+      item("forward", "➡️", t("forward")) +
+      item("pin", "📌", m.pinned ? t("unpin") : t("pin")) +
+      (isText && m.body ? item("copy", "📋", t("copyMsg")) : "") +
+      (mine && isText ? item("edit", "✏️", t("editMsg")) : "") +
+      (isText && m.body ? item("translate", "🌐", t("translate")) : "") +
+      (mine ? item("unsend", "🗑️", t("unsend"), true) : "") +
+      `</div>`);
+    document.querySelectorAll("[data-msg-react]").forEach((el) =>
+      el.addEventListener("click", () => {
+        closeModal(); reactAction(m.id, el.dataset.msgReact);
+      }));
+    document.querySelectorAll("[data-msg-act]").forEach((el) =>
+      el.addEventListener("click", async () => {
+        const act = el.dataset.msgAct;
+        if (act === "reply") {
+          closeModal(); F.replyTo = m;
+          renderReplyBar(); $("messageInput").focus();
+        } else if (act === "forward") forwardModal(m.id);
+        else if (act === "edit") editModal(m.id);
+        else if (act === "pin") { closeModal(); pinAction(m.id); }
+        else if (act === "unsend") { closeModal(); unsendAction(m.id); }
+        else if (act === "translate") { closeModal(); translateMsg(m.id); }
+        else if (act === "copy") {
+          closeModal();
+          try { await navigator.clipboard.writeText(m.body || ""); toast(t("copied")); }
+          catch (e) { toast(m.body || ""); }
+        }
+      }));
+  }
   function renderReplyBar() {
     const bar = $("replyBar"); if (!bar) return;
     if (!F.replyTo) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
@@ -347,7 +404,19 @@
   }
 
   /* ---------- send-bar extras: emoji, stickers, voice, location, contact ---------- */
-  const EMOJIS = ["😀","😂","🥰","😍","😘","😎","🤔","😢","😭","😡","👍","👎","🙏","👏","💪","❤️","💗","💔","🔥","⭐","🎉","🌸","🍜","☕","🍺","⚽","🎵","📸","✅","❌"];
+  /* Gboard-style emoji categories: native emoji (realistic rendering
+     by the phone), tabbed, scrollable grid. */
+  const EMOJI_CATS = [
+    ["smileys", "😊", "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾"],
+    ["hearts", "💗", "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ♥️ 💌 💋 💍 💎 ✨ ⭐ 🌟 💫 🔥 💯 💢 💥 💦 💨 🕳️ 💣 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤"],
+    ["people", "👍", "👍 👎 👊 ✊ 🤛 🤜 🤞 ✌️ 🤟 🤘 👌 🤏 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 🤙 💪 🖕 ✍️ 🙏 👏 🙌 👐 🤲 🤝 👂 👃 🧠 🦷 🦴 👀 👁️ 👅 👄 💋 🩸"],
+    ["animals", "🐱", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🦟 🦗 🕷️ 🦂 🐢 🐍 🦎 🐙 🦑 🦐 🦞 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦛 🦏 🐪 🐫 🦒 🦘 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🦙 🐐 🦌 🐕 🐩 🐈 🐓 🦃 🦚 🦜 🦢 🦩 🕊️ 🐇 🦝 🦨 🦡 🦦 🦥 🐁 🐀 🐿️ 🦔 🐾 🐉 🐲 🌵"],
+    ["nature", "🌸", "🌸 💮 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🌱 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍃 🍂 🍁 🍄 🌰 🦀 🌍 🌎 🌏 🌐 🗺️ 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🌅 🌄 🌠 🎇 🎆 🌇 🌆 🏙️ 🌃 🌌 🌉 🌁 ⭐ 🌟 🌠 ☁️ ⛅ ⛈️ 🌤️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌀 🌈 🌂 ☂️ ☔ ⛱️ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊"],
+    ["food", "🍜", "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🫑 🌽 🥕 🫒 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🥨 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🦴 🌭 🍔 🍟 🍕 🫓 🥪 🥙 🧆 🌮 🌯 🫔 🥗 🥘 🫕 🥫 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🦪 🍤 🍙 🍚 🍘 🍥 🥠 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 🫖 ☕ 🍵 🧃 🥤 🧋 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🍾 🧊 🥄 🍴 🍽️ 🥣 🥡 🥢 🧂"],
+    ["activity", "⚽", "⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🪀 🏓 🏸 🏒 🏑 🥍 🏏 🪃 🥅 ⛳ 🪁 🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🪂 🏋️ 🤼 🤸 ⛹️ 🤺 🤾 🏌️ 🏇 🧘 🏄 🏊 🤽 🚣 🧗 🚵 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🏵️ 🎗️ 🎫 🎟️ 🎪 🤹 🎭 🩰 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🪘 🎷 🎺 🪗 🎸 🪕 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩"],
+    ["objects", "💡", "⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🖲️ 🕹️ 🗜️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 🪔 🧯 🛢️ 💸 💵 💴 💶 💷 🪙 💰 💳 💎 ⚖️ 🪜 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪚 🔩 ⚙️ 🪤 🧱 ⛓️ 🧲 🔫 💣 🧨 🪓 🔪 🗡️ ⚔️ 🛡️ 🚬 ⚰️ 🪦 ⚱️ 🏺 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 🕳️ 🩹 🩺 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡️ 🧹 🪠 🧺 🧻 🚽 🚰 🚿 🛁 🛀 🧼 🪥 🪒 🧽 🪣 🧴 🛎️ 🔑 🗝️ 🚪 🪑 🛋️ 🛏️ 🛌 🧸 🪆 🖼️ 🪞 🪟 🛍️ 🛒 🎁 🎈 🎏 🎀 🪄 🪅 🎊 🎉 🎎 🏮 🎐 🧧 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷️ 🪧 📪 📫 📬 📭 📮 📯 📜 📃 📄 📑 🧾 📊 📈 📉 🗒️ 🗓️ 📆 📅 🗑️ 📇 🗃️ 🗳️ 🗄️ 📋 📁 📂 🗂️ 🗞️ 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🧷 🔗 📎 🖇️ 📐 📏 🧮 📌 📍 ✂️ 🖊️ 🖋️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓"]
+  ].map(([id, icon, list]) => ({ id, icon, emojis: list.split(" ") }));
+  let emojiCat = "smileys";
   const STICKERS = ["💗","🥰","😂","😍","🙏","🎉","🌸","🐱","🐶","🐼","🦋","⭐","🔥","💯","👍","😘"];
   function buildSendExtras() {
     const form = $("sendForm");
@@ -367,6 +436,10 @@
     mk("📍", t("locationShare"), shareLocation);
     mk("👤", t("contactShare"), shareContact);
   }
+  function togglePanelRefresh() {
+    const panel = $("emojiPanel");
+    panel.dataset.kind = ""; togglePanel("emoji");
+  }
   function togglePanel(kind) {
     const panel = $("emojiPanel");
     if (!panel.classList.contains("hidden") && panel.dataset.kind === kind) {
@@ -375,8 +448,19 @@
     panel.dataset.kind = kind;
     panel.classList.remove("hidden");
     if (kind === "emoji") {
-      panel.innerHTML = `<div class="emoji-grid">` + EMOJIS.map((e) =>
-        `<button type="button" class="emoji-btn" data-emoji-pick="${e}">${e}</button>`).join("") + `</div>`;
+      const cat = EMOJI_CATS.find((c) => c.id === emojiCat) || EMOJI_CATS[0];
+      panel.innerHTML =
+        `<div class="emoji-cats" role="tablist">` + EMOJI_CATS.map((c) =>
+          `<button type="button" role="tab" aria-selected="${c.id === cat.id}" ` +
+          `class="emoji-cat${c.id === cat.id ? " active" : ""}" data-emoji-cat="${c.id}" ` +
+          `aria-label="${esc(t("emojiCat_" + c.id))}" title="${esc(t("emojiCat_" + c.id))}">${c.icon}</button>`
+        ).join("") + `</div>` +
+        `<div class="emoji-grid">` + cat.emojis.map((e) =>
+          `<button type="button" class="emoji-btn" data-emoji-pick="${e}">${e}</button>`).join("") + `</div>`;
+      panel.querySelectorAll("[data-emoji-cat]").forEach((el) =>
+        el.addEventListener("click", () => {
+          emojiCat = el.dataset.emojiCat; togglePanelRefresh();
+        }));
       panel.querySelectorAll("[data-emoji-pick]").forEach((el) =>
         el.addEventListener("click", () => {
           $("messageInput").value += el.dataset.emojiPick;

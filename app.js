@@ -1193,36 +1193,16 @@ function renderMessages() {
     const sender = mine ? state.me : personById(m.sender_id);
     const who = !mine && c.is_group
       ? `<span class="who">${esc(displayName(sender))}</span>` : "";
-    const picker = state.reactionFor === m.id
-      ? `<span class="reaction-picker">` + REACTION_CHOICES.map((e) =>
-          `<button type="button" class="reaction-btn" data-react="${m.id}" data-emoji="${e}">${e}</button>`
-        ).join("") + `</span>` : "";
-    const actions = m.unsent_at ? "" :
-      `<span class="msg-actions">` +
-      `<button type="button" data-react-toggle="${m.id}" aria-label="${esc(t("react"))}">☺</button>` +
-      `<button type="button" data-pin="${m.id}">${esc(m.pinned ? t("unpin") : t("pin"))}</button>` +
-      (mine ? `<button type="button" data-unsend="${m.id}">${esc(t("unsend"))}</button>` : "") +
-      `</span>`;
+    /* Actions (react/pin/unsend/reply/…) live in the long-press sheet
+       in features.js — nothing inline under the bubble. */
     return `<div class="msg-row${mine ? " mine" : ""}" data-msg-row="${m.id}">` +
       `<span class="msg-avatar">${avatarHtml(sender)}</span>` +
       `<span class="msg-wrap"><span class="bubble ${mine ? "me" : "them"}">${who}${msgContentHtml(m)}` +
       `<span class="when">${esc(fmtTime(m.created_at))}</span></span>` +
-      reactionsHtml(m) + picker + actions + `</span></div>`;
+      reactionsHtml(m) + `</span></div>`;
   }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`) + seenLabel(c, msgs);
   const list = $("messageList");
   list.scrollTop = list.scrollHeight;
-  list.querySelectorAll("[data-react-toggle]").forEach((el) =>
-    el.addEventListener("click", () => {
-      state.reactionFor = state.reactionFor === el.dataset.reactToggle
-        ? null : el.dataset.reactToggle;
-      renderMessages();
-    }));
-  list.querySelectorAll("[data-react]").forEach((el) =>
-    el.addEventListener("click", () => reactAction(el.dataset.react, el.dataset.emoji)));
-  list.querySelectorAll("[data-pin]").forEach((el) =>
-    el.addEventListener("click", () => pinAction(el.dataset.pin)));
-  list.querySelectorAll("[data-unsend]").forEach((el) =>
-    el.addEventListener("click", () => unsendAction(el.dataset.unsend)));
 }
 
 /* Seen receipts: stamp my member row; the other side sees "မြင်ပြီ". */
