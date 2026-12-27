@@ -36,7 +36,8 @@ Static site (no build step) + Supabase backend. Deployable on Vercel as-is.
 - Profile: display name, factory/workplace, optional phone (prefilled from
   phone sign-up), area (province/district), optional location sharing
   (browser geolocation, stored rounded to ~2 decimals ≈ 1 km), gender,
-  age, bio, photo URL (upload later), looking-for
+  age, bio, profile photo upload (Supabase Storage `avatars` bucket,
+  URL field kept as fallback), looking-for
   (သူငယ်ချင်း / ချစ်သူ / နှစ်မျိုးလုံး)
 - People / dating discovery: search; filter chips အားလုံး / အနီးနား /
   မိန်းကလေး / ယောက်ျားလေး / သူငယ်ချင်းများ. Nearby sorts same-area
@@ -71,7 +72,9 @@ no backend needed.
 ## Go live with Supabase
 
 1. Create a free Supabase project (supabase.com → New project).
-2. Run `supabase/schema.sql` once in the SQL editor. It creates the tables
+2. Run `supabase/schema.sql` once in the SQL editor (it also creates the
+   public-read `avatars` storage bucket; `supabase/storage.sql` is the same
+   storage part on its own). It creates the tables
    (`profiles`, `conversations`, `conversation_members`, `messages`,
    `jobs`, `friendships`, `likes`, `blocks`, `reports`),
    row-level security, grants, the auto-profile trigger,
@@ -107,7 +110,7 @@ redeploys automatically if connected to GitHub.
 
 ## Limitations / next steps
 
-- No photo/file sending (profile photo is a URL field for now), voice/video
+- No photo/file sending in chat (profile photo upload works), voice/video
   calls, stickers, or push notifications yet — friend requests, likes and
   matches have no push notification.
 - Phone login has no SMS OTP verification yet (paid provider needed later).

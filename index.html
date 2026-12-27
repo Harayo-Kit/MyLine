@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MyLine · မြန်မာအလုပ်သမားများ</title>
+<title>MyLine</title>
 <meta name="theme-color" content="#a4133c">
 <link rel="icon" type="image/webp" id="faviconLink">
 <link rel="apple-touch-icon" id="appleTouchIcon">
@@ -24,7 +24,6 @@
     <h1>MyLine</h1>
     <p class="splash-welcome" data-i18n="splashWelcome">မင်္ဂလာပါ ကြိုဆိုပါတယ်ရှင့်</p>
     <p class="splash-welcome-th">สวัสดีค่ะ ยินดีต้อนรับค่ะ</p>
-    <p class="splash-sub" data-i18n="splashSub">ထိုင်းနိုင်ငံရှိ မြန်မာအလုပ်သမားများအတွက်<br>သူငယ်ချင်းများနှင့် စကားပြောရန် · အလုပ်အကိုင် ရှာရန်</p>
     <button id="splashEnter" class="btn btn-primary btn-big" data-i18n="splashEnter">ဝင်ရန် · เข้าสู่ระบบ</button>
     <div class="lang-toggle" role="group" aria-label="Language">
       <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
@@ -177,6 +176,18 @@
         <textarea id="profileBio" rows="3" maxlength="300"
           data-i18n-ph="bioPh" placeholder="ဥပမာ — Rayong မှာ အလုပ်လုပ်တယ်၊ သီချင်းကြိုက်တယ်"></textarea>
       </label>
+      <div class="photo-upload">
+        <span class="photo-upload-label" data-i18n="photoUploadLabel">ကိုယ့်ဓာတ်ပုံ · Profile photo</span>
+        <div class="photo-upload-row">
+          <img id="profilePhotoPreview" class="avatar avatar-photo profile-photo-preview hidden" alt="">
+          <span id="profilePhotoInitial" class="avatar profile-photo-preview">?</span>
+          <label class="btn btn-primary photo-pick-btn" for="profilePhotoFile">
+            <span data-i18n="photoChoose">ပုံရွေးပြီး တင်ရန်</span>
+          </label>
+          <input type="file" id="profilePhotoFile" accept="image/*" class="hidden">
+        </div>
+        <p class="meta" id="profilePhotoMsg"></p>
+      </div>
       <label><span data-i18n="photoLabel">ဓာတ်ပုံ လင့်ခ် · Photo URL</span>
         <input type="url" id="profilePhoto" placeholder="https://…">
       </label>

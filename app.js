@@ -51,12 +51,25 @@ function fmtTime(iso) {
 }
 const personById = (id) =>
   id === state.me?.id ? state.me : state.people.find((p) => p.id === id);
+
+/* Names only, never phone numbers: older accounts may have a phone number
+   (or email) saved as display_name. Show a neutral fallback instead. */
+function looksLikePhone(name) {
+  const s = String(name || "").trim();
+  return /^\+?[\d\s\-()]+$/.test(s) && s.replace(/\D/g, "").length >= 7;
+}
+function displayName(person) {
+  const raw = String((person && typeof person === "object"
+    ? person.display_name : person) || "").trim();
+  if (!raw || looksLikePhone(raw) || raw.includes("@")) return t("userFallback");
+  return raw;
+}
 const convById = (id) => state.conversations.find((c) => c.id === id);
 
 function convTitle(c) {
   if (c.is_group) return c.title || t("groupFallback");
   const other = c.memberIds.find((id) => id !== state.me.id);
-  return personById(other)?.display_name || "Chat";
+  return displayName(personById(other));
 }
 function convSub(c) {
   if (c.is_group) return t("members", { n: c.memberIds.length });
@@ -260,7 +273,7 @@ function render() {
   $("demoBanner").classList.toggle("hidden", !state.demo);
   $("logoutBtn").classList.toggle("hidden", state.demo);
   $("meLine").textContent = state.me
-    ? state.me.display_name + (state.me.factory ? " · " + state.me.factory : "") : "";
+    ? displayName(state.me) + (state.me.factory ? " · " + state.me.factory : "") : "";
   document.querySelectorAll(".tabbar .tab").forEach((el) =>
     el.classList.toggle("active", el.dataset.tab === state.tab));
   for (const t of ["chats", "people", "jobs", "profile"])
@@ -280,15 +293,22 @@ function renderChats() {
   const visible = state.conversations.filter((c) =>
     !c.memberIds.some((id) => id !== state.me.id && isBlocked(id)));
   $("chatList").innerHTML = visible.length
-    ? visible.map((c) => `
+    ? visible.map((c) => {
+        const other = c.is_group ? null
+          : personById(c.memberIds.find((id) => id !== state.me.id));
+        const avatar = other?.photo_url
+          ? `<img class="avatar avatar-photo" src="${esc(other.photo_url)}" alt="">`
+          : `<span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>`;
+        return `
       <button class="row" data-chat="${c.id}">
-        <span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>
+        ${avatar}
         <span class="row-main">
           <span class="row-name">${esc(convTitle(c))}</span>
           <span class="row-sub">${esc(c.lastMessage || convSub(c))}</span>
         </span>
         <span class="row-time">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
-      </button>`).join("")
+      </button>`;
+      }).join("")
     : `<div class="empty">${t("chatsEmpty")}</div>`;
   document.querySelectorAll("[data-chat]").forEach((el) =>
     el.addEventListener("click", () => openChat(el.dataset.chat)));
@@ -334,7 +354,7 @@ function personCard(p) {
     .filter(Boolean).join(" · ");
   const avatar = p.photo_url
     ? `<img class="avatar avatar-photo" src="${esc(p.photo_url)}" alt="">`
-    : `<span class="avatar">${esc(initial(p.display_name))}</span>`;
+    : `<span class="avatar">${esc(initial(displayName(p)))}</span>`;
   const likeBtn = isMatch(p.id)
     ? `<span class="friend-tag match-tag">${t("matchTag")}</span>`
     : iLiked(p.id)
@@ -343,7 +363,7 @@ function personCard(p) {
   return `<div class="row person-row">
     ${avatar}
     <span class="row-main">
-      <span class="row-name">${esc(p.display_name)}</span>
+      <span class="row-name">${esc(displayName(p))}</span>
       <span class="row-sub">${esc(sub)}</span>
       ${p.looking_for ? `<span class="looking-for">${esc(LOOKING_FOR()[p.looking_for] || "")}</span>` : ""}
       ${p.bio ? `<span class="person-bio">${esc(p.bio)}</span>` : ""}
@@ -387,7 +407,7 @@ async function likeAction(personId) {
     openModal(t("matchTitle"), `
       <div class="match-box">
         <div class="match-heart">♥</div>
-        <p>${t("matchBody", { name: esc(person?.display_name || "") })}</p>
+        <p>${t("matchBody", { name: esc(displayName(person)) })}</p>
         <button id="matchChat" class="btn btn-primary btn-big">${t("matchChat")}</button>
       </div>`);
     $("matchChat").addEventListener("click", () => {
@@ -400,19 +420,19 @@ async function blockAction(personId) {
   const person = personById(personId);
   if (state.demo) {
     state.blocks.push({ blocker_id: state.me.id, blocked_id: personId });
-    render(); toast(t("blockedToast", { name: person?.display_name || "" }) + " (Demo)"); return;
+    render(); toast(t("blockedToast", { name: displayName(person) }) + " (Demo)"); return;
   }
   const { error } = await sb.from("blocks")
     .insert({ blocker_id: state.me.id, blocked_id: personId });
   if (error) { toast(error.message); return; }
   await loadAll(); render();
-  toast(t("blockedToast", { name: person?.display_name || "" }));
+  toast(t("blockedToast", { name: displayName(person) }));
 }
 
 function reportAction(personId) {
   const person = personById(personId);
   openModal(t("reportTitle"), `
-    <p class="meta">${esc(t("reportAbout", { name: person?.display_name || "" }))}</p>
+    <p class="meta">${esc(t("reportAbout", { name: displayName(person) }))}</p>
     <label>${t("reportReasonLabel")}
       <textarea id="reportReason" rows="4" placeholder="${esc(t("reportReasonPh"))}"></textarea>
     </label>
@@ -438,7 +458,7 @@ function renderPeople() {
   badge.classList.toggle("hidden", !incoming);
 
   let rows = state.people.filter((p) => !isBlocked(p.id)).filter((p) => !q ||
-    [p.display_name, p.factory, p.area].join(" ").toLowerCase().includes(q));
+    [displayName(p), p.factory, p.area].join(" ").toLowerCase().includes(q));
   if (state.peopleFilter === "female" || state.peopleFilter === "male")
     rows = rows.filter((p) => p.gender === state.peopleFilter);
   let head = "";
@@ -528,7 +548,7 @@ function renderJobs() {
           <p class="job-meta">${esc([j.company, j.area].filter(Boolean).join(" · "))}</p>
           ${j.salary ? `<p class="job-salary">${esc(t("salaryLabel", { salary: j.salary }))}</p>` : ""}
           ${j.description ? `<p class="job-desc">${esc(j.description)}</p>` : ""}
-          <p class="meta">${esc(t("postedBy", { name: poster?.display_name || "—" }))}</p>
+          <p class="meta">${esc(t("postedBy", { name: displayName(poster) }))}</p>
           <div class="person-actions">
             ${!mine && poster ? `<button class="btn btn-small btn-primary" data-job-chat="${j.poster_id}">${t("jobChatAsk")}</button>` : ""}
             ${j.phone ? `<a class="btn btn-small" href="tel:${esc(j.phone.replace(/[^0-9+]/g, ""))}">${esc(t("jobPhone", { phone: j.phone }))}</a>` : ""}
@@ -594,7 +614,9 @@ function openJobForm() {
 function renderProfile() {
   if (!state.me) return;
   if (document.activeElement?.closest("#profileForm")) return;
-  $("profileName").value = state.me.display_name || "";
+  $("profileName").value = looksLikePhone(state.me.display_name) ||
+    String(state.me.display_name || "").includes("@")
+    ? "" : (state.me.display_name || "");
   $("profileFactory").value = state.me.factory || "";
   $("profilePhone").value = state.me.phone || "";
   $("profileArea").value = state.me.area || "";
@@ -607,8 +629,61 @@ function renderProfile() {
   $("profileLookingFor").value = state.me.looking_for || "friends";
   $("profileBio").value = state.me.bio || "";
   $("profilePhoto").value = state.me.photo_url || "";
+  updateProfilePhotoPreview(state.me.photo_url || "");
   $("profileRole").textContent =
     (state.me.email || "") + " · " + (state.me.role === "admin" ? "Admin" : "User");
+}
+
+/* ---------------- Profile photo upload ---------------- */
+function updateProfilePhotoPreview(url) {
+  const img = $("profilePhotoPreview"), init = $("profilePhotoInitial");
+  if (!img || !init) return;
+  if (url) { img.src = url; img.classList.remove("hidden"); init.classList.add("hidden"); }
+  else {
+    img.removeAttribute("src"); img.classList.add("hidden");
+    init.classList.remove("hidden");
+    init.textContent = initial(displayName(state.me));
+  }
+}
+async function handlePhotoFile(file) {
+  const msg = $("profilePhotoMsg");
+  if (!file) return;
+  if (!file.type.startsWith("image/")) { msg.textContent = t("photoNotImage"); return; }
+  if (file.size > 5 * 1024 * 1024) { msg.textContent = t("photoTooLarge"); return; }
+  if (state.demo) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.me.photo_url = reader.result;
+      $("profilePhoto").value = "";
+      updateProfilePhotoPreview(reader.result);
+      msg.textContent = t("photoUploaded") + " (Demo)";
+      renderPeople(); renderChats();
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+  msg.textContent = t("photoUploading");
+  try {
+    const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+                   "image/gif": "gif", "image/heic": "heic", "image/heif": "heif" }
+                 [file.type]) || "jpg";
+    const path = state.me.id + "/" + Date.now() + "." + ext;
+    const { error: upErr } = await sb.storage.from("avatars")
+      .upload(path, file, { upsert: true, contentType: file.type });
+    if (upErr) throw upErr;
+    const { data: pub } = sb.storage.from("avatars").getPublicUrl(path);
+    const url = pub.publicUrl;
+    const { error } = await sb.from("profiles")
+      .update({ photo_url: url }).eq("id", state.me.id);
+    if (error) throw error;
+    state.me.photo_url = url;
+    $("profilePhoto").value = url;
+    updateProfilePhotoPreview(url);
+    msg.textContent = t("photoUploaded");
+    renderPeople(); renderChats();
+  } catch (err) {
+    msg.textContent = t("photoFailed", { error: err.message || err });
+  }
 }
 
 function renderMessages() {
@@ -619,7 +694,7 @@ function renderMessages() {
   $("messageList").innerHTML = msgs.length ? msgs.map((m) => {
     const mine = m.sender_id === state.me.id;
     const who = !mine && c.is_group
-      ? `<span class="who">${esc(personById(m.sender_id)?.display_name || "")}</span>` : "";
+      ? `<span class="who">${esc(displayName(personById(m.sender_id)))}</span>` : "";
     return `<div class="bubble ${mine ? "me" : "them"}">${who}${esc(m.body)}` +
            `<span class="when">${esc(fmtTime(m.created_at))}</span></div>`;
   }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`;
@@ -730,7 +805,7 @@ function openGroupForm() {
     <div class="pick-list">
       ${state.people.map((p) => `
         <label class="pick"><input type="checkbox" value="${p.id}">
-          <span>${esc(p.display_name)}${p.factory ? " · " + esc(p.factory) : ""}</span>
+          <span>${esc(displayName(p))}${p.factory ? " · " + esc(p.factory) : ""}</span>
         </label>`).join("") || `<p class="meta">${t("groupNoPeople")}</p>`}
     </div>
     <button id="groupCreate" class="btn btn-primary btn-big">${t("groupCreate")}</button>
@@ -825,14 +900,15 @@ $("authForm").addEventListener("submit", async (e) => {
   btn.disabled = true; btn.textContent = t("wait");
   try {
     if (authMode === "signup") {
-      const displayName = $("authName").value.trim();
+      const signupName = $("authName").value.trim();
       const age = parseInt($("authAge").value, 10);
+      if (!signupName) throw new Error(t("nameRequired"));
+      if (looksLikePhone(signupName)) throw new Error(t("nameNotPhone"));
       if (!age || age < 18 || age > 100)
         throw new Error(t("ageGate"));
       const { data, error } = await sb.auth.signUp({
         email, password,
-        options: { data: { display_name: displayName ||
-            (authTab === "phone" ? phoneDigits : email.split("@")[0]),
+        options: { data: { display_name: signupName,
           phone: authTab === "phone" ? phoneDigits : "", age } }
       });
       if (error) throw error;
@@ -879,6 +955,12 @@ $("sendForm").addEventListener("submit", (e) => {
   const body = input.value; input.value = "";
   sendMessage(body);
 });
+$("profilePhotoFile").addEventListener("change", (e) => {
+  handlePhotoFile(e.target.files[0]);
+  e.target.value = ""; // allow picking the same file again
+});
+$("profilePhoto").addEventListener("input", (e) =>
+  updateProfilePhotoPreview(e.target.value.trim()));
 $("profileForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const patch = {
@@ -897,6 +979,12 @@ $("profileForm").addEventListener("submit", async (e) => {
     $("profileMsg").textContent = t("ageGateProfile"); return;
   }
   if (!patch.display_name) { $("profileMsg").textContent = t("nameRequired"); return; }
+  if (looksLikePhone(patch.display_name)) {
+    $("profileMsg").textContent = t("nameNotPhone"); return;
+  }
+  if (!patch.photo_url && state.me.photo_url &&
+      !String(state.me.photo_url).startsWith("data:"))
+    patch.photo_url = state.me.photo_url;
   if (patch.share_location) {
     // Store rounded coordinates only (~2 decimals ≈ 1 km) for privacy.
     const coords = await new Promise((resolve) => {

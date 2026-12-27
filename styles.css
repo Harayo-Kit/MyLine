@@ -66,7 +66,7 @@ input:focus,textarea:focus{outline:3px solid rgba(29,78,216,.35);border-color:va
 .splash-card h1{font-size:2rem}
 .splash-welcome{font-size:1.45rem;font-weight:800;color:var(--blue);margin:14px 0 2px;line-height:1.8}
 .splash-welcome-th{font-size:1.2rem;font-weight:700;color:var(--gold);margin:0}
-.splash-sub{color:var(--muted);margin:14px 0 22px;line-height:1.9}
+.splash-card .btn-big{margin-top:22px}
 
 /* Auth / loading */
 .auth{display:flex;justify-content:center;padding:28px 16px}
@@ -328,7 +328,6 @@ input:focus,textarea:focus,select:focus{outline-color:var(--blue);border-color:v
   background:linear-gradient(135deg,var(--accent-a),var(--accent-b) 55%,var(--accent-c))}
 .splash-welcome{color:var(--blue)}
 .splash-welcome-th{color:var(--gold)}
-.splash-sub{color:var(--muted)}
 .demo-banner{background:var(--demo-bg);color:var(--demo-ink)}
 .topbar{background:var(--surface-soft);border-bottom-color:var(--line)}
 .row{background:var(--card);color:var(--ink);box-shadow:0 4px 16px var(--shadow-soft)}
@@ -378,3 +377,15 @@ input:focus,textarea:focus,select:focus{outline-color:var(--blue);border-color:v
 .theme-cycle-btn{width:48px;height:48px;min-height:48px;padding:0;border-radius:50%;
   display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 .theme-cycle-btn .theme-dot{width:24px;height:24px}
+
+/* Profile photo upload */
+.photo-upload{margin:14px 0}
+.photo-upload-label{display:block;font-weight:700;margin-bottom:8px}
+.photo-upload-row{display:flex;align-items:center;gap:14px}
+.profile-photo-preview{width:76px;height:76px;font-size:1.9rem}
+.photo-pick-btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;cursor:pointer}
+.row-name,.row-sub{display:block}
+.profile-photo-preview{border-radius:50%;object-fit:cover}
+input[type=url]{display:block;width:100%;margin-top:6px;padding:14px 16px;font-size:1.05rem;
+  font-family:inherit;border:1.5px solid var(--input-border);border-radius:14px;
+  background:var(--input-bg);color:var(--ink)}
