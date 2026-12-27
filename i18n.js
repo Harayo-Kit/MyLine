@@ -5,7 +5,7 @@
   const STRINGS = {
     my: {
       title: "MyLine", peTitle:"แก้ไขรูป",peCancel:"ยกเลิก",peDone:"เสร็จ",peHint:"ลากเพื่อเลื่อน · เลื่อนเพื่อซูม",peFree:"อิสระ",peRotate:"หมุน",peZoom:"ซูม",peStraight:"ปรับตรง",peBright:"ความสว่าง",filterNormal:"ปกติ",filterWarm:"อบอุ่น",filterCool:"เย็น",filterVivid:"สดใส",filterMono:"ขาวดำ",filterRose:"กุหลาบ", peTitle:"Edit photo",peCancel:"Cancel",peDone:"Done",peHint:"Drag to move · slider to zoom",peFree:"Free",peRotate:"Rotate",peZoom:"Zoom",peStraight:"Straighten",peBright:"Brightness",filterNormal:"Normal",filterWarm:"Warm",filterCool:"Cool",filterVivid:"Vivid",filterMono:"Mono",filterRose:"Rose", peTitle:"ဓာတ်ပုံ ပြင်ရန်",peCancel:"မလုပ်တော့",peDone:"ပြီးပြီ",peHint:"ဆွဲရွှေ့ပါ · slider နဲ့ zoom",peFree:"လွတ်လပ်",peRotate:"လှည့်ရန်",peZoom:"Zoom",peStraight:"တည့်အောင်",peBright:"အလင်း",filterNormal:"ပုံမှန်",filterWarm:"နွေးထွေး",filterCool:"အေးမြ",filterVivid:"တောက်ပ",filterMono:"အဖြူအမည်း",filterRose:"Rose",
-      splashWelcome: "မင်္ဂလာပါ ကြိုဆိုပါတယ်ရှင့်",
+      splashWelcome: "မင်္ဂလာပါ",
       splashEnter: "ဝင်ရန်",
       demoBanner: "<strong>DEMO</strong> — အစမ်းဒေတာသာ ဖြစ်ပြီး ပြောင်းလဲမှုများ မသိမ်းပါ။",
       loading: "ခဏစောင့်ပါ…",
@@ -833,7 +833,7 @@
     },
     th: {
       title: "MyLine",
-      splashWelcome: "สวัสดีค่ะ ยินดีต้อนรับค่ะ",
+      splashWelcome: "สวัสดีค่ะ",
       splashEnter: "เข้าสู่ระบบ",
       demoBanner: "<strong>DEMO</strong> — ข้อมูลตัวอย่างเท่านั้น การเปลี่ยนแปลงจะไม่ถูกบันทึก",
       loading: "กรุณารอสักครู่…",
