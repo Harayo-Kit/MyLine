@@ -247,8 +247,7 @@ function renderAvatarPickers() {
     const el = $(id); if (!el) continue;
     let idx = 0;
     el.innerHTML = PRESET_GROUPS.map((g) =>
-      `<div class="avatar-group-label">${esc(t(g.key))}</div>
-       <div class="avatar-group">` +
+      `<div class="avatar-group">` +
       g.avatars.map((url) => {
         const i = idx++;
         return `<button type="button" class="avatar-choice${state.me?.photo_url === url ? " selected" : ""}"
