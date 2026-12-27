@@ -1134,3 +1134,7 @@ begin
     execute format('alter table public.%I replica identity full', tbl);
   end loop;
 end $$;
+
+-- Harayo AI auto-answers in Q&A (see supabase/news-qa.sql).
+alter table public.qa_answers
+  add column if not exists is_ai boolean not null default false;

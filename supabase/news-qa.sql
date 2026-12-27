@@ -175,3 +175,10 @@ begin
     execute format('alter table public.%I replica identity full', tbl);
   end loop;
 end $$;
+
+-- Harayo AI auto-answers in Q&A: posted by the asker's client right
+-- after the question, flagged is_ai so the UI shows "🤖 Harayo AI"
+-- instead of the asker's name. Insert policy already requires
+-- user_id = auth.uid(), so no policy change is needed.
+alter table public.qa_answers
+  add column if not exists is_ai boolean not null default false;

@@ -3,8 +3,12 @@
    📄 Documents (passport / visa / work permit) and 💼 Jobs.
    Lives inside the Jobs tab as segmented sections:
    [💼 အလုပ်များ listings] [📰 သတင်း news] [❓ Q&A].
-   News: admin posts, everyone reads / reacts ❤️ / comments.
-   Q&A: anyone asks, anyone answers, asker/admin marks best answer.
+   News: admin posts (button always visible; non-admins get a clear
+   explanation), everyone reads / reacts ❤️ / comments.
+   Q&A: anyone asks; Harayo AI auto-answers first (rule-based Burmese
+   knowledge base below, is_ai=true), people can also answer,
+   asker/admin marks best answer. If the AI is unsure it asks a
+   clarifying question instead of guessing.
    Tables: news_posts, news_reactions, news_comments,
            qa_questions, qa_answers (supabase/news-qa.sql).
    Tolerant until the SQL is run: sections show empty, no crash. */
@@ -64,7 +68,10 @@
         created_at: new Date(now - 4 * h).toISOString() },
       { id: "a2", question_id: "q1", user_id: "me", is_best: false,
         body: "မသေချာရင် ကိုယ့်အလုပ်ရုံ HR ကို အရင်မေးကြည့်ပါ။",
-        created_at: new Date(now - 3 * h).toISOString() }
+        created_at: new Date(now - 3 * h).toISOString() },
+      { id: "a3", question_id: "q2", user_id: "me", is_best: false, is_ai: true,
+        body: "🤖 Harayo AI: Chonburi အဆောင်ပါတဲ့ အလုပ်တွေကို အလုပ်များ အပိုင်းမှာ ကြည့်ပါ။ အလုပ်မလျှောက်ခင် လစာ၊ OT၊ အဆောင်ခ၊ စာရွက်စာတမ်း လိုအပ်ချက်ကို သေချာမေးပါ။ ပွဲစားကို ပိုက်ဆံ အများကြီး ကြိုမပေးပါနဲ့။",
+        created_at: new Date(now - 29 * h).toISOString() }
     ];
     syncState();
   }
@@ -113,6 +120,9 @@
     seg.innerHTML = ["listings", "news", "qa"].map((s) =>
       `<button type="button" class="jobs-seg-btn" data-jobs-seg="${s}"></button>`).join("");
     head.after(seg);
+    const hint = document.createElement("div");
+    hint.id = "jobsHint"; hint.className = "section-hint hidden";
+    seg.after(hint);
     const list = $("jobList");
     const wrap = document.createElement("div"); wrap.id = "jobsSection";
     list.before(wrap); wrap.appendChild(list);
@@ -277,6 +287,74 @@
     });
   }
 
+
+  /* ---------------- Harayo AI auto-answer (rule-based) ----------------
+     Burmese-first answers about documents / jobs for Myanmar workers
+     in Thailand. No external API, no cost. If no topic matches well,
+     it asks a clarifying question rather than guessing. Answers stay
+     under the qa_answers 1000-char limit. General information only —
+     every answer ends with a check-with-HR/immigration note. */
+  const AI_NOTE = "\n\n⚠️ အထွေထွေ အချက်အလက်သာဖြစ်လို့ နောက်ဆုံးစည်းမျဉ်းကို ကိုယ့်အလုပ်ရုံ HR / Immigration မှာ စစ်ဆေးပါ။";
+  const AI_TOPICS = [
+    { keys: ["ci စာအုပ်","ci book","certificate of identity","စီအိုင်"," ci ","ciသက်တမ်း","ci သက်တမ်း"],
+      a: "CI (Certificate of Identity) စာအုပ် သက်တမ်းတိုးဖို့ လိုတာတွေ —\n၁) စာအုပ်အဟောင်း / permit စာရွက် / ငွေချေပြေစာ\n၂) permit အသစ် စာရွက်\n၃) မှတ်ပုံတင်\n၄) အိမ်ထောင်စုစာရင်း\n၅) UID / smart card ရှိရင် (မရှိလည်း ရပါတယ်)\n၆) ကိုယ်တစ်ဝက် ဓာတ်ပုံ\nQR code ဖတ်လို့ရတဲ့ စာရွက်တွေ ဖြစ်ရမယ်။ သက်တမ်းမကုန်ခင် ကြိုလုပ်ပါ။" },
+    { keys: ["ပတ်စ်ပို့ ပျောက်","passport ပျောက်","passport lost","စာအုပ်ပျောက်","ပျောက်သွား"],
+      a: "စာအုပ် ပျောက်ရင် —\n၁) ရဲစခန်းမှာ ပျောက်ဆုံးကြောင်း အရင် တိုင်ချက်ဖွင့်ပါ (ပြေစာ သိမ်းထားပါ)\n၂) အလုပ်ရုံ HR ကို ချက်ချင်း အကြောင်းကြားပါ\n၃) မြန်မာသံရုံး / CI စင်တာမှာ စာအုပ်အသစ် လျှောက်ပါ\n၄) visa + work permit ကို စာအုပ်အသစ်ထဲ ပြန်ထည့်ဖို့ Immigration သွားရပါမယ်\nစာအုပ်မိတ္တူ / ဓာတ်ပုံ ရှိရင် ယူသွားပါ၊ ပိုမြန်ပါတယ်။" },
+    { keys: ["ပတ်စ်ပို့","passport","စာအုပ် သက်တမ်း","သက်တမ်းတိုး"],
+      a: "ပတ်စ်ပို့ / စာအုပ် သက်တမ်းတိုးတာ သက်တမ်းမကုန်ခင် အနည်းဆုံး ၆ လ ကြိုလုပ်တာ အကောင်းဆုံးပါ။\nလိုတာတွေ — စာအုပ်အဟောင်း၊ work permit၊ မှတ်ပုံတင်၊ အိမ်ထောင်စုစာရင်း၊ ဓာတ်ပုံ၊ အလုပ်ရှင် စာရွက်စာတမ်း။\nသက်တမ်းကုန်ရက်ကို စာအုပ်ထဲမှာ အရင် စစ်ကြည့်ပါ။ အလုပ်ရုံက လုပ်ပေးလား HR ကို မေးပါ။" },
+    { keys: ["ရက်လွန်","overstay","ဗီဇာ ကုန်","visa ကုန်","သက်တမ်းလွန်"],
+      a: "ဗီဇာ ရက်လွန်နေရင် မစောင့်ပါနဲ့ — Immigration ကို အမြန်သွားပြီး ရှင်းပါ။\nရက်လွန်ဒဏ်ကြေးက တစ်ရက် ၅၀၀ ဘတ်၊ အများဆုံး ၂၀,၀၀၀ ဘတ်အထိ ရှိတတ်ပါတယ်။\nကြာလေ အန္တရာယ်များလေပါ — အဖမ်းခံရရင် ပြည်နှင်ဒဏ် + ပြန်ဝင်ခွင့် ပိတ်တာ ဖြစ်နိုင်ပါတယ်။ အလုပ်ရုံ HR ကို အရင် အကြောင်းကြားပါ။" },
+    { keys: ["ဗီဇာ","visa","non-la","non la"],
+      a: "ဗီဇာ သက်တမ်းတိုးဖို့ လိုတာတွေ —\n၁) ပတ်စ်ပို့ / CI စာအုပ် (သက်တမ်း ကျန်ရမယ်)\n၂) work permit\n၃) ဓာတ်ပုံ\n၄) အလုပ်ရှင် စာရွက်စာတမ်း (ကုမ္ပဏီ စာရွက်၊ အလုပ်ခန့်စာ)\nဗီဇာနဲ့ work permit သက်တမ်း နှစ်ခုလုံး စစ်ပါ။ သက်တမ်းမကုန်ခင် ကြိုလုပ်ရင် ရက်လွန်ဒဏ် မကျပါဘူး။" },
+    { keys: ["work permit","ပါမစ်","အလုပ်လုပ်ခွင့်","wp "],
+      a: "Work permit သက်တမ်းတိုးတာ အလုပ်ရှင်ဘက်က စာရွက်တွေ အဓိက လိုပါတယ် — ကုမ္ပဏီ မှတ်ပုံတင်၊ အလုပ်ခန့်စာ၊ ကိုယ့်စာအုပ် + ဗီဇာ၊ ဓာတ်ပုံ၊ ဆေးစစ်လက်မှတ် (လိုအပ်ရင်)။\nအလုပ်ပြောင်းရင် permit အသစ် / အလုပ်ရှင် ပြောင်းတာ တရားဝင် လုပ်ရပါမယ် — မလုပ်ဘဲ အလုပ်အသစ် ဝင်ရင် ဒဏ်ကြေး ကျတတ်ပါတယ်။ HR ကို အရင် မေးပါ။" },
+    { keys: ["90 ရက်","90-day","90 day","tm47","ရက် ၉၀"],
+      a: "90 ရက် အကြောင်းကြားတာ (TM.47) က ကိုယ့်ဗီဇာ အမျိုးအစားပေါ် မူတည်ပါတယ်။ လိုအပ်တဲ့သူတွေက ၉၀ ရက်ပြည့်တိုင်း Immigration ကို လိပ်စာ အကြောင်းကြားရပါတယ်။\nကိုယ် လိုမလို မသေချာရင် HR ကို မေးပါ — အလုပ်ရုံက လုပ်ပေးတာ များပါတယ်။" },
+    { keys: ["ပန်းရောင်ကတ်","pink card","smart card","uid"],
+      a: "ပန်းရောင်ကတ် / smart card (UID) က အလုပ်သမား မှတ်ပုံတင် ကတ်ပါ။ စာအုပ်အသစ် လုပ်တဲ့အခါ ရှိရင် ယူသွားပါ၊ မရှိလည်း CI လုပ်လို့ရပါတယ်။\nကတ်ပျောက်ရင် HR ကို အကြောင်းကြားပြီး ပြန်လျှောက်ခိုင်းပါ။" },
+    { keys: ["ပွဲစား","broker","ပိုက်ဆံ ကြိုပေး","အလုပ်ရှာ","အလုပ်လျှောက်","အလုပ်လို","အလုပ်ရှိ"],
+      a: "အလုပ်ရှာရင် MyLine ရဲ့ အလုပ်များ အပိုင်းမှာ ကြည့်ပြီး Chat ဖြင့် တိုက်ရိုက် မေးနိုင်ပါတယ်။\n⚠️ သတိထားရန် — ပွဲစားကို ပိုက်ဆံ အများကြီး ကြိုမပေးပါနဲ့၊ စာအုပ်အစစ်ကို သူစိမ်း လက်ထဲ မအပ်ပါနဲ့။\nအလုပ်မဝင်ခင် လစာ၊ OT၊ အဆောင်ခ၊ စာရွက်စာတမ်း အခြေအနေကို သေချာ မေးပါ။" },
+    { keys: ["အဆောင်","dorm","နေစရာ"],
+      a: "အဆောင်ပါတဲ့ အလုပ်တွေကို အလုပ်များ အပိုင်းမှာ ရှာပြီး အဆောင်ခ ဖြတ်မဖြတ်၊ ရေခ/မီးခ ဘယ်လောက်လဲ အရင် မေးပါ။\nအဆောင်ပြောင်းရင် လိပ်စာ အပြောင်းအလဲကို HR ကို အကြောင်းကြားထားပါ။" },
+    { keys: ["လစာ","salary","ပိုက်ဆံမရ","လစာမရ","ot ","အိုတီ"],
+      a: "လစာ မရတာ / ဖြတ်တာ များရင် —\n၁) payslip နဲ့ အလုပ်ချိန် မှတ်တမ်း သိမ်းထားပါ\n၂) HR ကို စာနဲ့ အရင် မေးပါ\n၃) မရှင်းရင် ပြည်နယ် အလုပ်သမားရုံး (Labour Office) မှာ တိုင်ကြားနိုင်ပါတယ်\nအလုပ်ထွက်မယ်ဆိုရင် စာရွက်စာတမ်း အခြေအနေ အရင် စစ်ပါ။" },
+    { keys: ["ဆေးရုံ","hospital","အာမခံ","social security","ပကန်စခွန်","ဖျား","နာ"],
+      a: "အလုပ်ရုံမှာ social security (ပကန်စခွန်) ရှိရင် သတ်မှတ်ဆေးရုံမှာ ကုသလို့ရပါတယ် — ကတ် / စာအုပ် ယူသွားပါ။\nကိုယ့်ဆေးရုံ ဘယ်ဟာလဲ HR ကို မေးပါ။ အလုပ်မှာ ထိခိုက်ဒဏ်ရာ ရရင် ချက်ချင်း အကြောင်းကြားပြီး မှတ်တမ်း ထားပါ။" },
+    { keys: ["အလုပ်ပြောင်း","အလုပ်ထွက်","change job","အလုပ်သစ်"],
+      a: "အလုပ်ပြောင်းရင် —\n၁) အလုပ်ရှင်အဟောင်းဆီက ထွက်စာ / စာရွက် ရအောင် တောင်းပါ\n၂) work permit အလုပ်ရှင် ပြောင်းတာ တရားဝင် လုပ်ပါ\n၃) ဗီဇာ သက်တမ်း မကုန်အောင် စစ်ပါ\nစာရွက်မရှင်းဘဲ အလုပ်အသစ် ဝင်ရင် ကိုယ်ပဲ ဒုက္ခရောက်တတ်ပါတယ်။" },
+    { keys: ["ဘာတွေ လို","ဘာလိုလဲ","စာရွက်စာတမ်း","document"],
+      a: "စာရွက်စာတမ်း ကိစ္စ အများစုမှာ လိုတာတွေက — ပတ်စ်ပို့/CI စာအုပ်၊ work permit၊ မှတ်ပုံတင်၊ အိမ်ထောင်စုစာရင်း၊ ဓာတ်ပုံ၊ အလုပ်ရှင် စာရွက်တွေပါ။\nပိုတိတိကျကျ ဖြေပေးနိုင်အောင် ပြောပြပါ — ဘယ်စာရွက် (စာအုပ်/ဗီဇာ/permit) လဲ၊ သက်တမ်း ဘယ်တော့ ကုန်မှာလဲ။" }
+  ];
+  function harayoAiAnswer(question) {
+    const text = (" " + (question.title || "") + " " + (question.body || "") + " ")
+      .toLowerCase();
+    let best = null, bestScore = 0;
+    for (const topic of AI_TOPICS) {
+      let score = 0;
+      for (const k of topic.keys) if (text.includes(k)) score += k.length;
+      if (score > bestScore) { bestScore = score; best = topic; }
+    }
+    if (best && bestScore >= 3)
+      return "🤖 Harayo AI: " + best.a + AI_NOTE;
+    return "🤖 Harayo AI: မေးခွန်းကို သေချာ နားမလည်သေးလို့ ထပ်ပြောပြပေးပါနော် 🙏\n" +
+      "၁) ဘာအကြောင်းလဲ — စာအုပ် / ဗီဇာ / work permit / အလုပ်အကိုင်?\n" +
+      "၂) သက်တမ်း ဘယ်တော့ ကုန်မှာလဲ?\n" +
+      "၃) ဘယ်ပြည်နယ်မှာ နေတာလဲ၊ အလုပ်ရုံ HR ရှိလား?\n" +
+      "အသေးစိတ် ရေးလိုက်ရင် Harayo AI နဲ့ လူတွေက ဖြေပေးပါမယ်။" + AI_NOTE;
+  }
+  async function postAiAnswer(question) {
+    const body = harayoAiAnswer(question).slice(0, 1000);
+    if (state.demo) {
+      N.answers.push({ id: "a" + Date.now(), question_id: question.id,
+        user_id: state.me.id, body, is_best: false, is_ai: true,
+        created_at: new Date().toISOString() });
+      return true;
+    }
+    const { error } = await sb.from("qa_answers").insert({
+      question_id: question.id, user_id: state.me.id, body, is_ai: true });
+    return !error;
+  }
+
   /* ---------------- Q&A ---------------- */
   const qAnswers = (id) => N.answers.filter((a) => a.question_id === id)
     .sort((a, b) => (b.is_best - a.is_best) ||
@@ -302,13 +380,16 @@
         ${q.body ? `<p class="news-body">${esc(q.body)}</p>` : ""}
         ${canDelete ? `<div class="news-actions"><button type="button" class="btn btn-small btn-ghost danger" data-qa-delete="${q.id}">${t("delete")}</button></div>` : ""}
         ${open ? `<div class="news-comments">
-          ${answers.length ? answers.map((a) => `<div class="qa-answer${a.is_best ? " qa-best" : ""}">
+          ${answers.length ? answers.map((a) => `<div class="qa-answer${a.is_best ? " qa-best" : ""}${a.is_ai ? " qa-ai" : ""}">
+              ${a.is_ai ? `<p class="qa-ai-tag">${t("qaAiTag")}</p>` : ""}
               ${a.is_best ? `<p class="qa-best-tag">${t("qaBest")}</p>` : ""}
               <p class="qa-answer-body">${esc(a.body)}</p>
-              <p class="meta">${esc(displayName(personById(a.user_id)))} · ${esc(fmtTime(a.created_at))}
+              <p class="meta">${esc(a.is_ai ? t("qaAiName") : displayName(personById(a.user_id)))} · ${esc(fmtTime(a.created_at))}
               ${canBest && !a.is_best ? ` · <button type="button" class="link-btn" data-qa-best="${a.id}">${t("qaMarkBest")}</button>` : ""}
-              ${(isAdmin() || a.user_id === state.me.id) ? ` · <button type="button" class="link-btn danger" data-answer-delete="${a.id}">${t("delete")}</button>` : ""}</p>
+              ${(isAdmin() || (!a.is_ai && a.user_id === state.me.id)) ? ` · <button type="button" class="link-btn danger" data-answer-delete="${a.id}">${t("delete")}</button>` : ""}</p>
             </div>`).join("") : `<p class="meta">${t("qaNoAnswers")}</p>`}
+          ${answers.some((a) => a.is_ai) ? "" :
+            `<button type="button" class="btn btn-small" data-qa-ai="${q.id}">${t("qaAiAsk")}</button>`}
           <form class="qa-answer-form" data-answer-form="${q.id}">
             <input type="text" maxlength="1000" placeholder="${esc(t("qaAnswerPh"))}">
             <button class="btn btn-small btn-primary" type="submit">${t("qaAnswerBtn")}</button>
@@ -324,6 +405,13 @@
       renderQa();
     });
     on("[data-qa-delete]", (el) => deleteQuestion(el.dataset.qaDelete));
+    on("[data-qa-ai]", async (el) => {
+      const q = N.questions.find((x) => x.id === el.dataset.qaAi);
+      if (!q) return;
+      el.disabled = true;
+      if (await postAiAnswer(q)) { toast(t("qaAiReplied")); }
+      if (state.demo) renderQa(); else await reload();
+    });
     on("[data-answer-delete]", (el) => deleteAnswer(el.dataset.answerDelete));
     on("[data-qa-best]", (el) => markBest(el.dataset.qaBest));
     document.querySelectorAll("[data-answer-form]").forEach((form) =>
@@ -351,12 +439,20 @@
         title: $("qaTitle").value.trim(), body: $("qaBody").value.trim() };
       if (!row.title) { $("qaError").textContent = t("qaTitleRequired"); return; }
       if (state.demo) {
-        N.questions.unshift({ id: "q" + Date.now(), ...row, created_at: new Date().toISOString() });
-        syncState(); closeModal(); renderQa(); toast(t("qaAsked") + " (Demo)"); return;
+        const q = { id: "q" + Date.now(), ...row, created_at: new Date().toISOString() };
+        N.questions.unshift(q);
+        await postAiAnswer(q);
+        N.openQa.add(q.id);
+        syncState(); closeModal(); renderQa();
+        toast(t("qaAiReplied") + " (Demo)"); return;
       }
-      const { error } = await sb.from("qa_questions").insert(row);
+      const { data, error } = await sb.from("qa_questions")
+        .insert(row).select().single();
       if (error) { $("qaError").textContent = error.message; return; }
-      await reload(); closeModal(); toast(t("qaAsked"));
+      const aiOk = data ? await postAiAnswer(data) : false;
+      if (data) N.openQa.add(data.id);
+      await reload(); closeModal();
+      toast(aiOk ? t("qaAiReplied") : t("qaAsked"));
     });
   }
   async function addAnswer(questionId, body) {
@@ -416,11 +512,27 @@
     $("newsSection").classList.toggle("hidden", N.section !== "news");
     $("qaSection").classList.toggle("hidden", N.section !== "qa");
     const btn = $("newJobBtn");
-    if (N.section === "listings") { btn.classList.remove("hidden"); btn.textContent = t("newJob"); }
-    else if (N.section === "news") {
-      btn.classList.toggle("hidden", !isAdmin());
-      btn.textContent = t("newsPostBtn");
-    } else { btn.classList.remove("hidden"); btn.textContent = t("qaAskBtn"); }
+    btn.classList.remove("hidden");
+    btn.textContent = N.section === "listings" ? t("newJob")
+      : N.section === "news" ? t("newsPostBtn") : t("qaAskBtn");
+    const hint = $("jobsHint");
+    if (hint) {
+      const hints = {
+        listings: [t("jobsPostHint"), t("newJob"), "job"],
+        news: [isAdmin() ? t("newsAdminHint") : t("newsUserHint"),
+               t("newsPostBtn"), "news"],
+        qa: [t("qaAiHint"), t("qaAskBtn"), "qa"]
+      };
+      const [text, label, action] = hints[N.section];
+      hint.classList.remove("hidden");
+      hint.innerHTML = `<span>${esc(text)}</span>` +
+        `<button type="button" class="btn btn-small btn-primary" data-hint-action="${action}">${esc(label)}</button>`;
+      hint.querySelector("[data-hint-action]").addEventListener("click", () => {
+        if (action === "job") openJobForm();
+        else if (action === "news") openNewsForm();
+        else openQaForm();
+      });
+    }
     if (N.section === "news") renderNews();
     if (N.section === "qa") renderQa();
   }
