@@ -629,7 +629,9 @@ function likedMeEntries() {
    with a trigger + like_events ledger (supabase/like-limit.sql), so
    unliking does not refund a like. Client shows remaining + countdown. */
 const LIKE_DAILY_LIMIT = 10;
+const isLikeUnlimited = () => state.me?.role === "admin" || state.likeQuotaServer?.unlimited === true;
 function likeQuota() {
+  if (isLikeUnlimited()) return { used: 0, remaining: Infinity, resetAt: null, unlimited: true };
   const now = Date.now(), day = 24 * 60 * 60 * 1000;
   if (state.likeQuotaServer) {
     const used = Math.min(LIKE_DAILY_LIMIT, Number(state.likeQuotaServer.used) || 0);
@@ -651,6 +653,7 @@ function likeQuota() {
    blurred in Discover + list: only age stays clear, name + photos
    blurred, until the 24h quota resets. */
 function isBlurredPerson(p) {
+  if (isLikeUnlimited()) return false;
   if (!p || !state.me || p.id === state.me.id) return false;
   if (likeQuota().remaining > 0) return false;
   if (iLiked(p.id) || likedMe(p.id)) return false;
@@ -671,6 +674,8 @@ function fmtCountdown(ms) {
 }
 function renderLikeQuota() {
   const el = $("likeQuotaBar"); if (!el || !state.me) return;
+  if (isLikeUnlimited()) { el.style.display = "none"; el.innerHTML = ""; return; }
+  el.style.display = "";
   const q = likeQuota();
   el.classList.toggle("exhausted", q.remaining <= 0);
   el.innerHTML = q.remaining > 0

@@ -23,6 +23,10 @@ create or replace function public.enforce_daily_like_limit()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare used int; oldest timestamptz;
 begin
+  -- Admin/owner: unlimited likes, exempt from limit and ledger.
+  if exists (select 1 from public.profiles where id = new.liker_id and role = 'admin') then
+    return new;
+  end if;
   -- Serialize per liker to avoid race past the limit.
   perform pg_advisory_xact_lock(hashtext('like-limit:' || new.liker_id::text));
   select count(*), min(created_at) into used, oldest
@@ -42,14 +46,20 @@ create trigger likes_daily_limit
   for each row execute function public.enforce_daily_like_limit();
 
 create or replace function public.my_like_status()
-returns json language sql security definer set search_path = public as $$
-  select json_build_object(
-    'used', least(10, count(*)),
-    'remaining', greatest(0, 10 - count(*)),
-    'reset_at', case when count(*) >= 10
-      then min(created_at) + interval '24 hours' end)
+returns json language plpgsql security definer set search_path = public as $$
+declare used int; oldest timestamptz;
+begin
+  if exists (select 1 from public.profiles where id = auth.uid() and role = 'admin') then
+    return json_build_object('unlimited', true, 'used', 0, 'remaining', null, 'reset_at', null);
+  end if;
+  select count(*), min(created_at) into used, oldest
   from public.like_events
   where liker_id = auth.uid() and created_at > now() - interval '24 hours';
-$$;
+  return json_build_object(
+    'unlimited', false,
+    'used', least(10, used),
+    'remaining', greatest(0, 10 - used),
+    'reset_at', case when used >= 10 then oldest + interval '24 hours' end);
+end $$;
 revoke all on function public.my_like_status() from public, anon;
 grant execute on function public.my_like_status() to authenticated;
