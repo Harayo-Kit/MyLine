@@ -1767,15 +1767,41 @@ document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
   el.addEventListener("click", () => { state.peopleFilter = el.dataset.filter; renderPeople(); }));
 $("newJobBtn").addEventListener("click", openJobForm);
 $("newGroupBtn").addEventListener("click", openGroupForm);
+/* Profile panels open as a bottom-sheet overlay in place (no page scroll) */
+function closeProfileSheet() {
+  document.querySelectorAll(".profile-panel").forEach((x) => {
+    x.classList.add("hidden"); x.classList.remove("sheet-open");
+    const home = $("profileForm");
+    if (home && x.parentElement !== home) home.appendChild(x);
+  });
+  $("profileSheetBackdrop")?.classList.add("hidden");
+  document.body.classList.remove("sheet-locked");
+}
+function openProfileSheet(name) {
+  closeProfileSheet();
+  const panel = $("panel-" + name); if (!panel) return;
+  if (!panel.querySelector(".sheet-close")) {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "sheet-close"; btn.textContent = "✕";
+    btn.setAttribute("aria-label", t("modalClose"));
+    btn.addEventListener("click", closeProfileSheet);
+    panel.prepend(btn);
+  }
+  panel.querySelectorAll("input,select,textarea,button[type=submit]")
+    .forEach((c) => c.setAttribute("form", "profileForm"));
+  document.body.appendChild(panel);
+  panel.classList.remove("hidden"); panel.classList.add("sheet-open");
+  panel.scrollTop = 0;
+  $("profileSheetBackdrop")?.classList.remove("hidden");
+  document.body.classList.add("sheet-locked");
+  if (name === "photos") renderGallery();
+}
 document.querySelectorAll("[data-profile-panel]").forEach((el) =>
-  el.addEventListener("click", () => {
-    const panel = $("panel-" + el.dataset.profilePanel);
-    const wasHidden = panel.classList.contains("hidden");
-    document.querySelectorAll(".profile-panel")
-      .forEach((x) => x.classList.add("hidden"));
-    if (wasHidden) panel.classList.remove("hidden");
-    if (el.dataset.profilePanel === "photos") renderGallery();
-  }));
+  el.addEventListener("click", () => openProfileSheet(el.dataset.profilePanel)));
+$("profileSheetBackdrop")?.addEventListener("click", closeProfileSheet);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeProfileSheet();
+});
 $("galleryFile").addEventListener("change", (e) => {
   handleGalleryFiles(e.target.files); e.target.value = "";
 });
