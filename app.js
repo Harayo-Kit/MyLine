@@ -91,7 +91,7 @@ const face = (skin, hair) =>
   `<circle cx="41" cy="57" r="3.2" fill="#263238"/><circle cx="59" cy="57" r="3.2" fill="#263238"/>` +
   `<path d="M42 68q8 7 16 0" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/>` +
   `<circle cx="34" cy="65" r="4.5" fill="#f8bbd0" opacity=".8"/><circle cx="66" cy="65" r="4.5" fill="#f8bbd0" opacity=".8"/>`;
-const PRESET_AVATARS = [
+const CUTE_AVATARS = [
   presetAvatar("#fde68a", `<circle cx="50" cy="54" r="27" fill="#fff7ed"/><path d="M28 38l-6-16 18 8zM72 38l6-16-18 8z" fill="#fb923c"/><circle cx="41" cy="52" r="3.4" fill="#263238"/><circle cx="59" cy="52" r="3.4" fill="#263238"/><path d="M46 62q4 4 8 0" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M20 58h14M66 58h14" stroke="#fdba74" stroke-width="3" stroke-linecap="round"/>`), // cat
   presetAvatar("#bfdbfe", `<ellipse cx="26" cy="48" rx="10" ry="20" fill="#92400e"/><ellipse cx="74" cy="48" rx="10" ry="20" fill="#92400e"/><circle cx="50" cy="54" r="27" fill="#fde68a"/><circle cx="41" cy="52" r="3.4" fill="#263238"/><circle cx="59" cy="52" r="3.4" fill="#263238"/><ellipse cx="50" cy="62" rx="6" ry="4.5" fill="#78350f"/><path d="M50 66v5M42 74q8 5 16 0" stroke="#78350f" stroke-width="3" fill="none" stroke-linecap="round"/>`), // dog
   presetAvatar("#fbcfe8", `<ellipse cx="36" cy="24" rx="8" ry="20" fill="#fff"/><ellipse cx="64" cy="24" rx="8" ry="20" fill="#fff"/><ellipse cx="36" cy="26" rx="4" ry="13" fill="#f9a8d4"/><ellipse cx="64" cy="26" rx="4" ry="13" fill="#f9a8d4"/><circle cx="50" cy="62" r="25" fill="#fff"/><circle cx="42" cy="60" r="3.2" fill="#263238"/><circle cx="58" cy="60" r="3.2" fill="#263238"/><path d="M47 68q3 3 6 0" stroke="#ec4899" stroke-width="3" fill="none" stroke-linecap="round"/>`), // rabbit
@@ -105,6 +105,132 @@ const PRESET_AVATARS = [
   presetAvatar("#ffe4e6", `<path d="M50 82S16 58 16 36a17 17 0 0 1 34-6 17 17 0 0 1 34 6c0 22-34 46-34 46z" fill="#e11d48"/><circle cx="40" cy="42" r="2.8" fill="#fff"/><circle cx="60" cy="42" r="2.8" fill="#fff"/><path d="M42 52q8 7 16 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>`), // heart
   presetAvatar("#cffafe", `<ellipse cx="32" cy="42" rx="17" ry="12" fill="#38bdf8" transform="rotate(-30 32 42)"/><ellipse cx="68" cy="42" rx="17" ry="12" fill="#f472b6" transform="rotate(30 68 42)"/><ellipse cx="34" cy="66" rx="14" ry="10" fill="#818cf8" transform="rotate(25 34 66)"/><ellipse cx="66" cy="66" rx="14" ry="10" fill="#fbbf24" transform="rotate(-25 66 66)"/><rect x="46" y="34" width="8" height="38" rx="4" fill="#334155"/><path d="M48 34q-8-12-14-13M52 34q8-12 14-13" stroke="#334155" stroke-width="3" fill="none" stroke-linecap="round"/>`), // butterfly
 ];
+
+/* Generic cartoon archetypes (original designs — no copyrighted
+   characters, logos, costumes or celebrity likenesses). */
+const eyes = (y=56,c="#263238") =>
+  `<circle cx="41" cy="${y}" r="3.2" fill="${c}"/><circle cx="59" cy="${y}" r="3.2" fill="${c}"/>`;
+const smile = (y=67,c="#263238") =>
+  `<path d="M42 ${y}q8 7 16 0" stroke="${c}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+const blush = `<circle cx="33" cy="64" r="4.5" fill="#f8bbd0" opacity=".85"/><circle cx="67" cy="64" r="4.5" fill="#f8bbd0" opacity=".85"/>`;
+const head = (skin) => `<circle cx="50" cy="54" r="25" fill="${skin}"/>`;
+const body = (color, extra="") =>
+  `<path d="M18 100q4-24 32-24t32 24z" fill="${color}"/>${extra}`;
+const longHair = (color) =>
+  `<path d="M24 88V48a26 26 0 0 1 52 0v40l-10-6V50a16 15 0 0 0-32 0v32z" fill="${color}"/>`;
+const shortHair = (color) =>
+  `<path d="M25 50a25 25 0 0 1 50 0l-2-10a25 18 0 0 0-46 0z" fill="${color}"/>`;
+const mic = `<rect x="72" y="62" width="6" height="22" rx="3" fill="#334155" transform="rotate(18 75 73)"/><circle cx="79" cy="58" r="8" fill="#64748b"/><circle cx="79" cy="58" r="4" fill="#cbd5e1"/>`;
+const star = (cx,cy,r,fill) =>
+  `<path d="M${cx} ${cy-r}l${r*.32} ${r*.68} ${r*.74} ${r*.1}-${r*.54} ${r*.5} ${r*.14} ${r*.73}-${r*.66}-${r*.36}-${r*.66} ${r*.36} ${r*.14}-${r*.73}-${r*.54}-${r*.5} ${r*.74}-${r*.1}z" fill="${fill}"/>`;
+
+const SUPERHERO_AVATARS = [
+  // cape hero (generic red/blue, gold star emblem)
+  presetAvatar("#dbeafe", `<path d="M14 100V44l14 8v48zM86 100V44l-14 8v48z" fill="#dc2626"/>` +
+    body("#2563eb", star(50,88,9,"#facc15")) + head("#f1c27d") + shortHair("#111827") +
+    `<path d="M25 50h50v9q-12 6-25 0t-25 0z" fill="#1d4ed8"/>` +
+    `<ellipse cx="41" cy="54" rx="5" ry="3.4" fill="#fff"/><ellipse cx="59" cy="54" rx="5" ry="3.4" fill="#fff"/>` + smile(68)),
+  // dark knight-style hero (generic hood + mask, moon)
+  presetAvatar("#1e293b", `<circle cx="80" cy="20" r="10" fill="#fde68a"/><circle cx="76" cy="17" r="9" fill="#1e293b"/>` +
+    body("#334155", `<rect x="34" y="90" width="32" height="7" rx="3" fill="#facc15"/>`) +
+    `<path d="M24 82V46a26 26 0 0 1 52 0v36l-12-8V48a14 13 0 0 0-28 0v26z" fill="#0f172a"/>` +
+    head("#e8b88a") + `<path d="M25 48h50v10q-12 6-25 0t-25 0z" fill="#0f172a"/>` +
+    `<ellipse cx="41" cy="53" rx="5" ry="3.2" fill="#fff"/><ellipse cx="59" cy="53" rx="5" ry="3.2" fill="#fff"/>` + smile(68)),
+  // web hero (generic full mask, web lines, no emblem)
+  presetAvatar("#fee2e2", body("#1d4ed8", `<path d="M34 82h32l-4 18H38z" fill="#dc2626"/>`) +
+    `<circle cx="50" cy="52" r="26" fill="#dc2626"/>` +
+    `<path d="M50 26v52M26 40q24 10 48 0M26 64q24-10 48 0M34 32q8 20 0 40M66 32q-8 20 0 40" stroke="#991b1b" stroke-width="2" fill="none"/>` +
+    `<ellipse cx="40" cy="52" rx="7" ry="9" fill="#fff" transform="rotate(-14 40 52)"/><ellipse cx="60" cy="52" rx="7" ry="9" fill="#fff" transform="rotate(14 60 52)"/>`),
+  // heroine (generic purple/gold, tiara, cape)
+  presetAvatar("#ede9fe", `<path d="M14 100V48l13 7v45zM86 100V48l-13 7v45z" fill="#7c3aed"/>` +
+    longHair("#4a044e") + body("#a855f7", star(50,88,8,"#fde68a")) + head("#ffe0bd") +
+    `<path d="M28 42q22-16 44 0l-4-13-9 7-9-10-9 10-9-7z" fill="#facc15"/>` +
+    eyes(56) + blush + `<path d="M43 67q7 6 14 0" stroke="#be185d" stroke-width="3.4" fill="none" stroke-linecap="round"/>`),
+];
+const KPOP_AVATARS = [
+  // K-pop boy singer (pastel hair, mic, earring)
+  presetAvatar("#fce7f3", body("#111827", `<path d="M42 78l8 10 8-10v22H42z" fill="#f9a8d4"/>`) +
+    head("#ffe0bd") + `<path d="M24 54a26 26 0 0 1 52-4l-6-16a28 20 0 0 0-40 2z" fill="#f472b6"/>` +
+    `<path d="M24 54q14-12 28-8t24 4l-4-14q-24-10-44 4z" fill="#ec4899"/>` +
+    eyes(58) + blush + smile(69) + `<circle cx="26" cy="66" r="3" fill="none" stroke="#facc15" stroke-width="2.4"/>` + mic),
+  // K-pop girl singer (lavender hair, bow, mic)
+  presetAvatar("#f5d0fe", longHair("#a855f7") + body("#ec4899", star(50,88,7,"#fff")) +
+    head("#fff1e6") + `<path d="M25 48a25 25 0 0 1 50 0l-3-9a25 17 0 0 0-44 0z" fill="#c084fc"/>` +
+    `<path d="M62 28l14-8v16zM62 28L48 20v16z" fill="#f472b6"/><circle cx="62" cy="28" r="5" fill="#db2777"/>` +
+    eyes(57) + blush + `<path d="M43 68q7 6 14 0" stroke="#db2777" stroke-width="3.4" fill="none" stroke-linecap="round"/>` + mic),
+  // Korean drama lead, male (neat hair, coat + turtleneck)
+  presetAvatar("#e0f2fe", body("#475569", `<rect x="41" y="74" width="18" height="26" rx="4" fill="#f8fafc"/>`) +
+    head("#ffe0bd") + `<path d="M25 52a25 25 0 0 1 50-2l-3-13a26 18 0 0 0-43 1z" fill="#1f2937"/>` +
+    `<path d="M25 50q16-13 34-9l16 5-5-12q-26-9-42 5z" fill="#111827"/>` +
+    eyes(58) + smile(69)),
+  // Korean drama lead, female (beret, scarf)
+  presetAvatar("#fef3c7", longHair("#78350f") + body("#b45309") + head("#fff1e6") +
+    `<ellipse cx="50" cy="34" rx="27" ry="11" fill="#be123c"/><rect x="46" y="20" width="8" height="7" rx="3" fill="#881337"/>` +
+    eyes(57) + blush + `<path d="M43 68q7 6 14 0" stroke="#be123c" stroke-width="3.4" fill="none" stroke-linecap="round"/>` +
+    `<path d="M34 80q16 9 32 0l-3 11q-13 6-26 0z" fill="#fda4af"/>`),
+];
+const MOVIE_AVATARS = [
+  // Hollywood star, male (sunglasses, bow tie, gold stars)
+  presetAvatar("#fef9c3", star(16,18,7,"#f59e0b") + star(84,24,6,"#f59e0b") + star(78,10,5,"#fbbf24") +
+    body("#111827", `<path d="M42 78l8 12 8-12v22H42z" fill="#fff"/><path d="M50 84l-11-6v12zM50 84l11-6v12z" fill="#dc2626"/>`) +
+    head("#f1c27d") + shortHair("#292524") +
+    `<rect x="29" y="49" width="18" height="11" rx="5" fill="#111827"/><rect x="53" y="49" width="18" height="11" rx="5" fill="#111827"/><path d="M47 53h6" stroke="#111827" stroke-width="3"/>` +
+    `<path d="M40 69q10 8 20 0" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+  // Hollywood star, female (blonde waves, red lips, earrings)
+  presetAvatar("#ffe4e6", star(15,20,6,"#f59e0b") + star(86,16,7,"#f59e0b") +
+    longHair("#f59e0b") + body("#be123c", star(50,88,7,"#fde68a")) + head("#ffe0bd") +
+    `<path d="M25 50a25 25 0 0 1 50 0l-4-12a25 18 0 0 0-42 0z" fill="#fbbf24"/>` +
+    eyes(57) + blush + `<ellipse cx="50" cy="69" rx="7" ry="4" fill="#dc2626"/>` +
+    `<circle cx="25" cy="68" r="3.4" fill="#facc15"/><circle cx="75" cy="68" r="3.4" fill="#facc15"/>`),
+  // Bollywood hero (colourful kurta, dance arms, sunglasses on head)
+  presetAvatar("#ffedd5", `<path d="M22 92q-14-16-8-32l9 3q-3 12 6 22zM78 92q14-16 8-32l-9 3q3 12-6 22z" fill="#f1c27d"/>` +
+    body("#ea580c", `<path d="M38 78h24l-3 22H41z" fill="#facc15"/><circle cx="50" cy="88" r="5" fill="#db2777"/>`) +
+    head("#c68642") + shortHair("#111827") +
+    `<rect x="32" y="30" width="15" height="8" rx="4" fill="#111827"/><rect x="53" y="30" width="15" height="8" rx="4" fill="#111827"/>` +
+    eyes(57) + `<path d="M39 68q11 9 22 0" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+  // Bollywood dancer (sari colours, bindi, jewellery)
+  presetAvatar("#fdf2f8", longHair("#111827") +
+    body("#db2777", `<path d="M28 100L62 76l10 6-24 18z" fill="#f59e0b"/><circle cx="50" cy="90" r="5" fill="#fde68a"/>`) +
+    head("#e8b88a") + `<path d="M25 50a25 25 0 0 1 50 0l-4-12a25 18 0 0 0-42 0z" fill="#111827"/>` +
+    `<circle cx="50" cy="47" r="3" fill="#dc2626"/><path d="M50 30v12" stroke="#facc15" stroke-width="2.6"/><circle cx="50" cy="29" r="3.6" fill="#facc15"/>` +
+    eyes(58) + blush + `<ellipse cx="50" cy="69" rx="6.4" ry="3.8" fill="#be123c"/>` +
+    `<circle cx="25" cy="67" r="3.6" fill="#facc15"/><circle cx="75" cy="67" r="3.6" fill="#facc15"/>`),
+];
+const CHINESE_AVATARS = [
+  // wuxia hero (topknot, sword, teal robe)
+  presetAvatar("#ccfbf1", `<path d="M80 100L62 58l6-3 18 42z" fill="#cbd5e1"/><rect x="58" y="52" width="14" height="5" rx="2" fill="#92400e" transform="rotate(24 65 54)"/>` +
+    body("#0f766e", `<path d="M40 76l10 14 10-14v24H40z" fill="#f0fdfa"/><rect x="32" y="92" width="36" height="6" fill="#134e4a"/>`) +
+    head("#ffe0bd") + shortHair("#111827") +
+    `<circle cx="50" cy="24" r="8" fill="#111827"/><path d="M42 22h16" stroke="#14b8a6" stroke-width="3.4" stroke-linecap="round"/>` +
+    eyes(57) + smile(68)),
+  // Chinese princess (hair buns, ornaments, fan)
+  presetAvatar("#fce7f3", longHair("#292524") +
+    body("#f472b6", `<path d="M40 76l10 13 10-13v24H40z" fill="#fdf2f8"/><circle cx="50" cy="92" r="4.6" fill="#facc15"/>`) +
+    head("#fff1e6") + `<circle cx="30" cy="32" r="10" fill="#292524"/><circle cx="70" cy="32" r="10" fill="#292524"/>` +
+    `<circle cx="30" cy="30" r="4" fill="#f472b6"/><circle cx="70" cy="30" r="4" fill="#f472b6"/>` +
+    `<path d="M36 38q14-9 28 0" stroke="#facc15" stroke-width="3" fill="none"/>` +
+    eyes(57) + blush + `<ellipse cx="50" cy="68" rx="5.6" ry="3.4" fill="#e11d48"/>` +
+    `<path d="M72 100l4-24 18 8q-8 14-22 16z" fill="#fde68a"/><path d="M76 98l8-16M80 99l12-11" stroke="#d97706" stroke-width="2"/>`),
+  // kung fu master (headband, orange robe, beard)
+  presetAvatar("#fef3c7", body("#ea580c", `<path d="M40 76l10 14 10-14v24H40z" fill="#fff7ed"/><rect x="32" y="92" width="36" height="6" fill="#7c2d12"/>`) +
+    head("#f1c27d") + `<rect x="25" y="36" width="50" height="11" rx="5" fill="#dc2626"/><circle cx="50" cy="41" r="4" fill="#fde68a"/>` +
+    `<path d="M72 40l14 4-12 7z" fill="#dc2626"/>` +
+    eyes(58) + `<path d="M36 70q14 16 28 0l-4 14q-10 6-20 0z" fill="#e7e5e4"/>` + smile(68)),
+  // Chinese warrior heroine (ponytail, red armour, spear)
+  presetAvatar("#fee2e2", `<path d="M84 100V34" stroke="#92400e" stroke-width="4"/><path d="M84 14l6 14H78z" fill="#cbd5e1"/>` +
+    `<path d="M66 34q16 22 8 48l-9-3q5-24-6-40z" fill="#111827"/>` +
+    body("#b91c1c", `<path d="M34 82h32l-4 18H38z" fill="#7f1d1d"/><circle cx="50" cy="89" r="6" fill="#facc15"/>`) +
+    head("#ffe0bd") + shortHair("#111827") + `<circle cx="62" cy="30" r="6" fill="#111827"/>` +
+    eyes(57) + blush + smile(68)),
+];
+const PRESET_GROUPS = [
+  { key: "avatarGroupSuperhero", avatars: SUPERHERO_AVATARS },
+  { key: "avatarGroupKpop", avatars: KPOP_AVATARS },
+  { key: "avatarGroupMovie", avatars: MOVIE_AVATARS },
+  { key: "avatarGroupChinese", avatars: CHINESE_AVATARS },
+  { key: "avatarGroupCute", avatars: CUTE_AVATARS },
+];
+const PRESET_AVATARS = PRESET_GROUPS.flatMap((g) => g.avatars);
 const isPresetAvatar = (url) => String(url || "").startsWith("data:image/svg");
 function avatarHtml(person, extraClass = "") {
   if (person?.photo_url)
@@ -114,10 +240,16 @@ function avatarHtml(person, extraClass = "") {
 function renderAvatarPickers() {
   for (const id of ["profileAvatarPicker", "completeAvatarPicker"]) {
     const el = $(id); if (!el) continue;
-    el.innerHTML = PRESET_AVATARS.map((url, i) =>
-      `<button type="button" class="avatar-choice${state.me?.photo_url === url ? " selected" : ""}"
-         data-avatar-choice="${i}" aria-label="${esc(t("avatarPickLabel"))} ${i + 1}">
-         <img src="${url}" alt=""></button>`).join("");
+    let idx = 0;
+    el.innerHTML = PRESET_GROUPS.map((g) =>
+      `<div class="avatar-group-label">${esc(t(g.key))}</div>
+       <div class="avatar-group">` +
+      g.avatars.map((url) => {
+        const i = idx++;
+        return `<button type="button" class="avatar-choice${state.me?.photo_url === url ? " selected" : ""}"
+         data-avatar-choice="${i}" aria-label="${esc(t(g.key))} ${i + 1}">
+         <img src="${url}" alt=""></button>`;
+      }).join("") + `</div>`).join("");
     el.querySelectorAll("[data-avatar-choice]").forEach((btn) =>
       btn.addEventListener("click", () =>
         choosePresetAvatar(PRESET_AVATARS[Number(btn.dataset.avatarChoice)])));
@@ -158,11 +290,11 @@ function demoData() {
     { id: "p1", display_name: "အောင်အောင်", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: 12.70, lng: 101.30, share_location: true, gender:"male",age:27,bio:"ESTIVAL မှာ လုပ်တယ်၊ ဘောလုံးကန်ရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
     { id: "p2", display_name: "မေမေ", factory: "HAIER", phone: "", role: "user",
-      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",looking_for:"partner",photo_url:PRESET_AVATARS[0] },
+      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",looking_for:"partner",photo_url:PRESET_AVATARS[16] },
     { id: "p3", display_name: "ကိုကို", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: null, lng: null, share_location: false, gender:"male",age:30,bio:"အလုပ်ကြိုးစားတယ်၊ သူငယ်ချင်းအသစ် လိုချင်တယ်",looking_for:"friends",photo_url:"" },
     { id: "p4", display_name: "သီတာ", factory: "Richmat", phone: "", role: "user",
-      area: "Chonburi", lat: 13.36, lng: 100.98, share_location: true, gender:"female",age:25,bio:"Chonburi မှာ နေတယ်၊ ခရီးသွားရတာ ကြိုက်တယ်",looking_for:"both",photo_url:PRESET_AVATARS[9] },
+      area: "Chonburi", lat: 13.36, lng: 100.98, share_location: true, gender:"female",age:25,bio:"Chonburi မှာ နေတယ်၊ ခရီးသွားရတာ ကြိုက်တယ်",looking_for:"both",photo_url:PRESET_AVATARS[25] },
     { id: "p5", display_name: "ဇော်ဇော်", factory: "TMA (519)", phone: "", role: "user",
       area: "Bangkok", lat: 13.76, lng: 100.50, share_location: true, gender:"male",age:28,bio:"Bangkok မှာ နေတယ်၊ ဟင်းချက်ရတာ ကြိုက်တယ်",looking_for:"friends",photo_url:"" }
   ];

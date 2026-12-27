@@ -469,7 +469,9 @@ input[type=url]{display:block;width:100%;margin-top:6px;padding:14px 16px;font-s
 .profile-hero .photo-pick-btn{margin:0 auto}
 .profile-hero .meta{margin-top:8px;min-height:1.2em}
 .avatar-pick-label{font-weight:700;color:var(--navy);margin:16px 0 10px;line-height:1.7}
-.avatar-picker{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.avatar-picker{display:block}
+.avatar-group-label{font-weight:800;color:var(--navy);margin:14px 0 8px;text-align:left}
+.avatar-group{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .avatar-choice{appearance:none;border:3px solid transparent;background:none;padding:0;cursor:pointer;
   border-radius:50%;width:60px;height:60px;overflow:hidden;flex:0 0 auto;
   box-shadow:0 3px 10px var(--shadow-soft)}
