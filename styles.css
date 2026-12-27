@@ -2165,3 +2165,18 @@ html[data-photo="1"] .topbar,html[data-photo="1"] .chat-head{backdrop-filter:blu
 .pv-safety-btn:active{background:var(--friend-bg);color:var(--friend-ink)}
 .pv-safety-sep{color:var(--muted);opacity:.6}
 @media (max-width:420px){.pv-hero{height:min(54vh,420px)}.pv-name{font-size:1.75rem}}
+
+/* Age/gender values only + bio editor + language chips */
+.pv-agegender{margin:2px 0 0;font-size:1.02rem;font-weight:700;color:#fff;opacity:.94}
+.bio-field{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.bio-field .field-label{font-weight:700}
+#profileBio{width:100%;box-sizing:border-box;resize:vertical;min-height:96px;line-height:1.65;padding:12px 14px;border-radius:16px}
+.bio-meta{display:flex;justify-content:space-between;gap:10px;font-size:.78rem;color:var(--muted)}
+#bioCount{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+#bioCount.near-limit{color:var(--accent-b)}
+.lang-chips{display:flex;flex-wrap:wrap;gap:7px}
+.lang-chip{border:1px solid var(--line,rgba(0,0,0,.12));background:var(--surface-soft,#fff);color:var(--ink);
+  border-radius:999px;padding:7px 14px;font:inherit;font-size:.88rem;font-weight:700;cursor:pointer;transition:all .15s}
+.lang-chip:active{transform:scale(.95)}
+.lang-chip.on{color:var(--on-primary,#fff);border-color:transparent;
+  background:linear-gradient(120deg,var(--primary-a),var(--primary-b));box-shadow:0 4px 12px var(--shadow-soft)}

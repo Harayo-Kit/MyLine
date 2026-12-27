@@ -316,7 +316,7 @@ function demoData() {
     { id: "p1", display_name: "အောင်အောင်", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: 12.70, lng: 101.30, share_location: true, gender:"male",age:27,bio:"ESTIVAL မှာ လုပ်တယ်၊ ဘောလုံးကန်ရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
     { id: "p2", display_name: "မေမေ", factory: "HAIER", phone: "", role: "user",
-      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",looking_for:"partner",photo_url:PRESET_AVATARS[16] },
+      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",languages:["my","th"],looking_for:"partner",photo_url:PRESET_AVATARS[16] },
     { id: "p3", display_name: "ကိုကို", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: null, lng: null, share_location: false, gender:"male",age:30,bio:"အလုပ်ကြိုးစားတယ်၊ သူငယ်ချင်းအသစ် လိုချင်တယ်",looking_for:"friends",photo_url:"" },
     { id: "p4", display_name: "သီတာ", factory: "Richmat", phone: "", role: "user",
@@ -771,7 +771,9 @@ function bindProfileViewTaps(root) {
 
 function personCard(p) {
   const km = distanceKm(state.me, p);
-  const sub = [p.age ? t("yearsOld", { n: p.age }) : "", p.factory, p.area,
+  const genderVal = p.gender === "female" ? t("filterFemale")
+    : p.gender === "male" ? t("filterMale") : "";
+  const sub = [p.age || "", genderVal, p.factory, p.area,
     km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
     .filter(Boolean).join(" · ");
   const avatar = avatarHtml(p);
@@ -1043,6 +1045,8 @@ function renderProfile() {
   $("profileAge").value = state.me.age || "";
   $("profileLookingFor").value = state.me.looking_for || "friends";
   $("profileBio").value = state.me.bio || "";
+  updateBioCount();
+  renderLangChips();
   $("profilePhoto").value = /^https?:/.test(state.me.photo_url || "")
     ? state.me.photo_url : "";
   $("profileHeroName").textContent = displayName(state.me);
@@ -1464,6 +1468,8 @@ function closeModal() {
    Phone numbers are never shown here (displayName also hides phone-like
    names). Buttons use profile-* data attrs so renderPeople()'s document
    bindings never double-bind them. */
+const LANG_CODES = ["en","my","th"];
+function LANG_NAMES() { return { en: "ENGLISH", my: "မြန်မာ", th: "ထိုင်း" }; }
 function openPersonProfile(personId) {
   const p = personById(personId);
   if (!p || p.id === state.me.id) return;
@@ -1480,7 +1486,8 @@ function openPersonProfile(personId) {
     km != null ? ["🧭", t("pvDistance"), `~${km < 1 ? km.toFixed(1) : Math.round(km)} km`] : null,
     p.looking_for && LOOKING_FOR()[p.looking_for]
       ? ["💗", t("pvLooking"), LOOKING_FOR()[p.looking_for]] : null,
-    gender ? [p.gender === "female" ? "♀" : "♂", t("pvGender"), gender] : null,
+    (Array.isArray(p.languages) && p.languages.length)
+      ? ["🗣️", t("pvLanguages"), p.languages.map((c) => LANG_NAMES()[c] || c).join(" · ")] : null,
     p.factory ? ["💼", t("pvWork"), p.factory] : null
   ].filter(Boolean);
   const online = window.ML_ONLINE && window.ML_ONLINE(p);
@@ -1491,7 +1498,8 @@ function openPersonProfile(personId) {
       <div class="pv-hero-shade"></div>
       ${online ? `<span class="pv-online"><span class="pv-online-dot"></span>Online</span>` : ""}
       <div class="pv-hero-text">
-        <h3 class="pv-name">${esc(displayName(p))}${p.age ? `<span class="pv-age">, ${esc(p.age)}</span>` : ""}</h3>
+        <h3 class="pv-name">${esc(displayName(p))}</h3>
+        ${(p.age || gender) ? `<p class="pv-agegender">${esc([p.age || "", gender].filter(Boolean).join(" · "))}</p>` : ""}
         ${p.username ? `<p class="pv-username">@${esc(String(p.username).replace(/^@/, ""))}</p>` : ""}
       </div>
     </div>
@@ -1957,6 +1965,28 @@ $("profilePhotoFile").addEventListener("change", (e) => {
 });
 $("profilePhoto").addEventListener("input", (e) =>
   updateProfilePhotoPreview(e.target.value.trim()));
+function updateBioCount() {
+  const el = $("bioCount"); if (!el) return;
+  const n = $("profileBio").value.length;
+  el.textContent = n + " / 300";
+  el.classList.toggle("near-limit", n >= 270);
+}
+$("profileBio").addEventListener("input", updateBioCount);
+let selectedLangs = null;
+function renderLangChips() {
+  const box = $("profileLanguages"); if (!box) return;
+  if (selectedLangs === null)
+    selectedLangs = new Set(Array.isArray(state.me?.languages) ? state.me.languages : []);
+  box.innerHTML = LANG_CODES.map((c) =>
+    `<button type="button" class="lang-chip${selectedLangs.has(c) ? " on" : ""}"
+       data-lang-chip="${c}" aria-pressed="${selectedLangs.has(c)}">${esc(LANG_NAMES()[c])}</button>`).join("");
+  box.querySelectorAll("[data-lang-chip]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const c = b.dataset.langChip;
+      selectedLangs.has(c) ? selectedLangs.delete(c) : selectedLangs.add(c);
+      renderLangChips();
+    }));
+}
 $("profileForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const patch = {
@@ -1969,6 +1999,7 @@ $("profileForm").addEventListener("submit", async (e) => {
     age: $("profileAge").value ? parseInt($("profileAge").value, 10) : null,
     looking_for: $("profileLookingFor").value,
     bio: $("profileBio").value.trim(),
+    languages: selectedLangs ? [...selectedLangs] : (state.me.languages || []),
     photo_url: $("profilePhoto").value.trim()
   };
   if ($("profileUsername")) {

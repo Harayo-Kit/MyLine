@@ -418,3 +418,6 @@ end $$;
 alter table public.calls replica identity full;
 alter table public.stories replica identity full;
 alter table public.channel_posts replica identity full;
+
+-- Spoken languages (multi-select chips in profile)
+alter table public.profiles add column if not exists languages jsonb not null default '[]'::jsonb;
