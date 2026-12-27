@@ -2856,3 +2856,41 @@ body .emoji-cat.active{
 }
 body .stories-bar{border-radius:20px;margin-bottom:10px}
 body .story-name{color:var(--muted);font-weight:720}
+
+/* ==== Clean backgrounds: no flowers / photos / scenery ==== */
+body::before,.splash::before,.chat-view::before,
+html[data-photo="1"] body::before,html[data-photo="1"] .splash::before,html[data-photo="1"] .chat-view::before{
+  content:none!important;display:none!important;background:none!important}
+body,.splash,.chat-view{
+  background:
+    radial-gradient(680px 360px at 8% -8%,color-mix(in srgb,var(--glow-a) 72%,transparent),transparent 62%),
+    radial-gradient(760px 400px at 98% -4%,color-mix(in srgb,var(--glow-b) 66%,transparent),transparent 62%),
+    radial-gradient(860px 480px at 50% 114%,color-mix(in srgb,var(--glow-c) 58%,transparent),transparent 64%),
+    linear-gradient(165deg,var(--bg-a) 0%,var(--bg-b) 52%,var(--bg-c) 100%)!important;
+  background-attachment:fixed}
+.splash{background:
+    radial-gradient(680px 360px at 8% -8%,color-mix(in srgb,var(--glow-a) 72%,transparent),transparent 62%),
+    radial-gradient(760px 400px at 98% -4%,color-mix(in srgb,var(--glow-b) 66%,transparent),transparent 62%),
+    linear-gradient(165deg,var(--splash-a) 0%,var(--splash-b) 52%,var(--splash-c) 100%)!important}
+/* Theme previews: clean gradient only */
+.theme-preview{background-size:100% 100%!important;background-position:center!important}
+.preview-pink{background-image:linear-gradient(140deg,#fff5f7,#ffb3c8 48%,#6d071a)}
+.preview-blue{background-image:linear-gradient(140deg,#eff6ff,#7dd3fc 48%,#1e3a8a)}
+.preview-green{background-image:linear-gradient(140deg,#fdf2f8,#f9a8d4 48%,#831843)}
+.preview-dark{background-image:linear-gradient(140deg,#1e1b4b,#312e81 52%,#020617)}
+.preview-superhero{background-image:linear-gradient(140deg,#dbeafe,#60a5fa 45%,#991b1b)}
+.preview-kpop{background-image:linear-gradient(140deg,#fdf4ff,#e879f9 48%,#701a75)}
+.preview-hollywood{background-image:linear-gradient(140deg,#292524,#b45309 52%,#0c0a09)}
+.preview-bollywood{background-image:linear-gradient(140deg,#fff7ed,#fb923c 45%,#9d174d)}
+.preview-wuxia{background-image:linear-gradient(140deg,#faf5ff,#a78bfa 45%,#7f1d1d)}
+.preview-spring{background-image:linear-gradient(140deg,#fff1f2,#fda4af 48%,#881337)}
+.preview-summer{background-image:linear-gradient(140deg,#fffbeb,#fbbf24 45%,#0369a1)}
+.preview-autumn{background-image:linear-gradient(140deg,#fff7ed,#f97316 48%,#7c2d12)}
+.preview-winter{background-image:linear-gradient(140deg,#f0f9ff,#7dd3fc 48%,#1e40af)}
+.preview-forest{background-image:linear-gradient(140deg,#faf5ff,#c084fc 48%,#4a044e)}
+.preview-ocean{background-image:linear-gradient(140deg,#ecfeff,#38bdf8 48%,#0c4a6e)}
+.preview-mountain{background-image:linear-gradient(140deg,#f8fafc,#94a3b8 48%,#312e81)}
+.preview-theater{background-image:linear-gradient(140deg,#450a0a,#b91c1c 48%,#713f12)}
+.preview-galaxy{background-image:linear-gradient(140deg,#2e1065,#7c3aed 48%,#020617)}
+.preview-bigcity{background-image:linear-gradient(140deg,#0f172a,#0369a1 48%,#831843)}
+.preview-skyscraper{background-image:linear-gradient(140deg,#f0f9ff,#38bdf8 45%,#1e293b)}
