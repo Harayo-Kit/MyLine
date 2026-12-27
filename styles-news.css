@@ -1,0 +1,35 @@
+/* MyLine News + Q&A (inside Jobs tab). Logo rose palette, no green. */
+.jobs-seg{display:flex;gap:4px;background:var(--surface-soft);border:1px solid var(--input-border);
+  border-radius:999px;padding:4px;margin:0 0 12px}
+.jobs-seg-btn{flex:1;appearance:none;border:0;background:transparent;color:var(--navy);
+  font:inherit;font-weight:700;font-size:14px;padding:9px 4px;border-radius:999px;cursor:pointer;
+  transition:background .18s ease,color .18s ease;white-space:nowrap}
+.jobs-seg-btn.active{background:linear-gradient(135deg,var(--primary-a),var(--primary-b));
+  color:var(--on-primary);box-shadow:0 4px 14px var(--shadow)}
+.news-card{background:var(--card);border:1px solid var(--input-border);border-radius:18px;
+  padding:14px 16px;margin-bottom:10px;box-shadow:0 6px 20px var(--shadow)}
+.news-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.news-top .row-time{margin-left:auto}
+.cat-badge{font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;color:#fff}
+.cat-doc{background:linear-gradient(135deg,#6d071a,#a4133c)}
+.cat-job{background:linear-gradient(135deg,#7c2d5e,#e11d63)}
+.pin-tag{font-size:12px;font-weight:700;color:var(--primary-a)}
+.news-title{margin:0 0 6px;font-size:17px;line-height:1.45;color:var(--navy)}
+.news-img{width:100%;border-radius:14px;margin:4px 0 8px;display:block}
+.news-body{margin:0 0 8px;line-height:1.75;white-space:pre-wrap;color:var(--navy)}
+.news-source{display:inline-block;font-weight:700;color:var(--primary-a);
+  text-decoration:none;margin-bottom:6px}
+.news-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.news-comments{border-top:1px solid var(--input-border);margin-top:12px;padding-top:10px;
+  display:flex;flex-direction:column;gap:8px}
+.qa-card .qa-q{display:block;width:100%;text-align:left;appearance:none;border:0;
+  background:transparent;font:inherit;cursor:pointer;padding:0}
+.qa-q-title{display:block;font-size:16px;font-weight:700;line-height:1.5;color:var(--navy)}
+.qa-q-meta{display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.qa-answer{background:var(--surface-soft);border:1px solid var(--input-border);
+  border-radius:14px;padding:10px 12px}
+.qa-answer-body{margin:0 0 4px;line-height:1.7;white-space:pre-wrap;color:var(--navy)}
+.qa-best{border-color:var(--primary-b)}
+.qa-best-tag{margin:0 0 4px;font-weight:800;font-size:13px;color:var(--primary-a)}
+.qa-answer-form{display:flex;gap:8px}
+.qa-answer-form input{flex:1;min-width:0}
