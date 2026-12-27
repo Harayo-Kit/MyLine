@@ -667,14 +667,16 @@ function renderChats() {
       <div class="row chat-row${unread ? " unread" : ""}${restricted ? " restricted" : ""}" data-row="${c.id}">
         <button class="chat-row-person" ${personTap}>
           <span class="chat-avatar-wrap">${avatar}${unread ? '<span class="unread-dot"></span>' : ""}</span>
+        </button>
+        <button class="chat-row-open" data-chat="${c.id}" aria-label="${esc(t("chatBtn"))}: ${esc(convTitle(c))}">
           <span class="row-main">
             <span class="row-name">${hasPinned ? "📌 " : ""}${esc(convTitle(c))}</span>
             <span class="row-sub">${esc(preview)}</span>
           </span>
-        </button>
-        <button class="chat-row-open" data-chat="${c.id}" aria-label="${esc(t("chatBtn"))}">
-          <span class="row-time${unread ? " unread-time" : ""}">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
-          ${unread ? '<span class="unread-badge">1</span>' : ""}
+          <span class="chat-row-meta">
+            <span class="row-time${unread ? " unread-time" : ""}">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
+            ${unread ? '<span class="unread-badge">1</span>' : ""}
+          </span>
         </button>
         <button class="chat-row-menu" data-row-menu="${c.id}"
           aria-label="${esc(t("chatMenu"))}">⋮</button>
@@ -1351,9 +1353,18 @@ async function openChat(convId) {
   markRead(convId); markSeen(convId);
   $("chatView").classList.remove("hidden");
   renderMessages();
+  /* Focus synchronously, still inside the tap/click gesture and before
+     any await — iOS Safari only opens the keyboard for focus() calls
+     made during a user gesture, so focusing after loadMessages()
+     would leave the keyboard closed. */
+  $("messageInput").focus({ preventScroll: true });
   await loadMessages(convId);
+  if (state.openChatId !== convId) return;
   renderMessages(); renderChats();
-  $("messageInput").focus();
+  /* Re-assert focus only if a re-render dropped it (no-op on iOS if the
+     keyboard is already up; harmless elsewhere). */
+  if (document.activeElement !== $("messageInput"))
+    $("messageInput").focus({ preventScroll: true });
 }
 function closeChat() {
   state.openChatId = null;

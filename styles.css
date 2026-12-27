@@ -2064,3 +2064,10 @@ html[data-photo="1"] .card,html[data-photo="1"] .row,html[data-photo="1"] .job-c
   background:color-mix(in srgb,var(--card) 84%,transparent);backdrop-filter:blur(6px)}
 html[data-photo="1"] .topbar,html[data-photo="1"] .chat-head{backdrop-filter:blur(10px)}
 .theme-preview{background-size:cover;background-position:center}
+
+/* ==== Chat list tap targets: avatar = profile, rest = open chat ==== */
+.chat-row-person{flex:0 0 auto;gap:0;padding:2px}
+.chat-row-open{flex:1;min-width:0;flex-direction:row;align-items:center;gap:8px;
+  text-align:left;font-size:1rem;color:var(--ink);padding:2px 0}
+.chat-row-open .row-main{flex:1;min-width:0}
+.chat-row-meta{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
