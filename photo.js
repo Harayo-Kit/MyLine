@@ -183,7 +183,7 @@
   };
 
   /* ---------------- Viewer ---------------- */
-  window.ML_PHOTO_VIEW = function (urls, index = 0) {
+  window.ML_PHOTO_VIEW = function (urls, index = 0, opts = {}) {
     const list = (urls || []).filter(Boolean);
     if (!list.length) return;
     let i = Math.min(Math.max(0, index), list.length - 1);
@@ -193,6 +193,7 @@
       <img class="pv-view-img" alt="">
       <button type="button" class="pv-view-nav pv-view-prev" aria-label="Previous">‹</button>
       <button type="button" class="pv-view-nav pv-view-next" aria-label="Next">›</button>
+      <div class="pv-view-reactions"></div>
       <div class="pv-view-dots"></div>`);
     const img = el.querySelector(".pv-view-img");
     function show() {
@@ -202,6 +203,16 @@
       el.querySelector(".pv-view-next").classList.toggle("hidden", list.length < 2);
       el.querySelector(".pv-view-dots").innerHTML = list.map((_, n) =>
         `<span class="${n === i ? "active" : ""}"></span>`).join("");
+      const bar = el.querySelector(".pv-view-reactions");
+      bar.innerHTML = (opts.ownerId && window.ML_PHOTO_REACTION_BAR)
+        ? window.ML_PHOTO_REACTION_BAR(opts.ownerId, list[i]) : "";
+      bar.querySelectorAll("[data-photo-react]").forEach((b) =>
+        b.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (window.ML_PHOTO_REACT)
+            await window.ML_PHOTO_REACT(opts.ownerId, list[i], b.dataset.photoReact);
+          show();
+        }));
     }
     const step = (d) => { i = (i + d + list.length) % list.length; show(); };
     el.querySelector(".pv-view-close").addEventListener("click", () => closeOverlay(el));

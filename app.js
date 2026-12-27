@@ -20,6 +20,7 @@ const state = {
   likes: [],           // {liker_id,liked_id,created_at}
   blocks: [],          // {blocker_id,blocked_id}
   reactions: [],       // {message_id,user_id,reaction}
+  photoReactions: [],  // {owner_id,photo_url,reactor_id,reaction}
   reactionFor: null,   // message id with open reaction picker
   peopleFilter: "all", // all | nearby | friends | likedMe
   tab: "chats",
@@ -337,7 +338,17 @@ function demoData() {
   ];
   state.blocks = [];
   state.people[1].photos = [PRESET_AVATARS[16], PRESET_AVATARS[20], PRESET_AVATARS[24]];
-  state.me.photos = [];
+  state.me.photos = [PRESET_AVATARS[18], PRESET_AVATARS[22], PRESET_AVATARS[26]];
+  state.me.photo_url = state.me.photos[0];
+  state.photoReactions = [
+    { owner_id: "p2", photo_url: PRESET_AVATARS[16], reactor_id: "me", reaction: "❤️" },
+    { owner_id: "p2", photo_url: PRESET_AVATARS[16], reactor_id: "p1", reaction: "❤️" },
+    { owner_id: "p2", photo_url: PRESET_AVATARS[16], reactor_id: "p4", reaction: "😮" },
+    { owner_id: "p2", photo_url: PRESET_AVATARS[20], reactor_id: "p3", reaction: "👍" },
+    { owner_id: "me", photo_url: PRESET_AVATARS[18], reactor_id: "p2", reaction: "❤️" },
+    { owner_id: "me", photo_url: PRESET_AVATARS[18], reactor_id: "p4", reaction: "😂" },
+    { owner_id: "me", photo_url: PRESET_AVATARS[22], reactor_id: "p1", reaction: "👍" }
+  ];
   state.jobs = [
     { id: "j1", poster_id: "p1", title: "ထုတ်လုပ်ရေး ဝန်ထမ်း (ကျား/မ)",
       company: "ESTIVAL (Demo)", area: "Rayong", salary: "တစ်ရက် ၄၀၀ ဘတ် + OT",
@@ -418,7 +429,7 @@ function markRead(convId) {
 async function loadAll() {
   if (state.demo) { demoData(); return; }
   const { data: { user } } = await sb.auth.getUser();
-  const [profiles, convs, members, jobs, friendships, likes, blocks, reactions] = await Promise.all([
+  const [profiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions] = await Promise.all([
     sb.from("profiles").select("*").order("display_name"),
     sb.from("conversations").select("*"),
     sb.from("conversation_members").select("*"),
@@ -429,7 +440,9 @@ async function loadAll() {
     sb.from("likes").select("*")
       .or(`liker_id.eq.${user.id},liked_id.eq.${user.id}`),
     sb.from("blocks").select("*"),
-    sb.from("message_reactions").select("*")
+    sb.from("message_reactions").select("*"),
+    // Tolerant: empty until supabase/photo-reactions.sql has been run.
+    sb.from("photo_reactions").select("*")
   ]);
   for (const r of [profiles, convs, members, jobs, friendships, likes, blocks])
     if (r.error) throw r.error;
@@ -439,6 +452,7 @@ async function loadAll() {
     l.liker_id === user.id || l.liked_id === user.id);
   state.blocks = blocks.data;
   state.reactions = reactions.error ? [] : reactions.data;
+  state.photoReactions = photoReactions.error ? [] : (photoReactions.data || []);
   state.me = profiles.data.find((p) => p.id === user.id) ||
     { id: user.id, email: user.email, display_name: user.email, factory: "", phone: "", role: "user" };
   if (!state.me.phone) {
@@ -536,6 +550,9 @@ function subscribeRealtime() {
         () => refreshFromServer())
     .on("postgres_changes",
         { event: "*", schema: "public", table: "message_reactions" },
+        () => refreshFromServer())
+    .on("postgres_changes",
+        { event: "*", schema: "public", table: "photo_reactions" },
         () => refreshFromServer())
     .on("postgres_changes",
         { event: "UPDATE", schema: "public", table: "conversation_members" },
@@ -1511,6 +1528,81 @@ function closeModal() {
   $("modalBackdrop").classList.add("hidden");
 }
 
+
+/* ---------------- Photo reactions ----------------
+   Others react to profile/gallery photos; counts are public to signed-in
+   users, one reaction per person per photo (tap again to remove, tap a
+   different one to switch). Owner sees counts only on their own photos. */
+const PHOTO_REACTION_LIST = ["❤️", "👍", "😂", "😮", "😢", "🙏"];
+const photoReactionsFor = (ownerId, url) => (state.photoReactions || [])
+  .filter((r) => r.owner_id === ownerId && r.photo_url === url);
+function photoReactionSummary(ownerId, url) {
+  const counts = {};
+  for (const r of photoReactionsFor(ownerId, url))
+    counts[r.reaction] = (counts[r.reaction] || 0) + 1;
+  return PHOTO_REACTION_LIST.filter((e) => counts[e])
+    .map((e) => [e, counts[e]]);
+}
+const myPhotoReaction = (ownerId, url) => photoReactionsFor(ownerId, url)
+  .find((r) => r.reactor_id === state.me?.id)?.reaction || "";
+/* Small count pill overlaid on a gallery tile (only when someone reacted). */
+function photoCountPill(ownerId, url) {
+  const s = photoReactionSummary(ownerId, url);
+  if (!s.length) return "";
+  return `<span class="photo-count-pill">${s.slice(0, 3)
+    .map(([e, n]) => `${e} ${n}`).join(" · ")}</span>`;
+}
+/* Reaction bar: buttons for other people's photos, counts-only for mine. */
+function photoReactionBarHtml(ownerId, url) {
+  if (!ownerId || !url) return "";
+  const mine = ownerId === state.me?.id;
+  const my = myPhotoReaction(ownerId, url);
+  const counts = Object.fromEntries(photoReactionSummary(ownerId, url));
+  if (mine && !Object.keys(counts).length) return "";
+  return `<div class="photo-react-bar" data-photo-react-bar>
+    ${PHOTO_REACTION_LIST.map((e) => {
+      const n = counts[e] || 0;
+      if (mine && !n) return "";
+      return `<button type="button" class="photo-react-btn${my === e ? " active" : ""}"
+        data-photo-react="${e}" ${mine ? "disabled" : ""}
+        aria-label="${esc(t("photoReact"))} ${e}">${e}${n ? `<span>${n}</span>` : ""}</button>`;
+    }).join("")}
+  </div>`;
+}
+async function togglePhotoReaction(ownerId, url, reaction) {
+  if (!ownerId || !url || ownerId === state.me.id) return;
+  const existing = myPhotoReaction(ownerId, url);
+  const next = existing === reaction ? "" : reaction;
+  // Optimistic local update, then persist (demo stays local).
+  state.photoReactions = (state.photoReactions || []).filter((r) =>
+    !(r.owner_id === ownerId && r.photo_url === url && r.reactor_id === state.me.id));
+  if (next) state.photoReactions.push(
+    { owner_id: ownerId, photo_url: url, reactor_id: state.me.id, reaction: next });
+  if (!state.demo) {
+    const q = sb.from("photo_reactions");
+    const { error } = next
+      ? await q.upsert({ owner_id: ownerId, photo_url: url,
+                         reactor_id: state.me.id, reaction: next },
+                       { onConflict: "owner_id,photo_url,reactor_id" })
+      : await q.delete().eq("owner_id", ownerId).eq("photo_url", url)
+          .eq("reactor_id", state.me.id);
+    if (error) { toast(error.message); await loadAll(); }
+  }
+  renderGallery();
+  if (state.profileViewId) refreshProfileView();
+}
+/* Used by the large viewer in photo.js. */
+window.ML_PHOTO_REACTION_BAR = (ownerId, url) => photoReactionBarHtml(ownerId, url);
+window.ML_PHOTO_REACT = (ownerId, url, reaction) =>
+  togglePhotoReaction(ownerId, url, reaction);
+function bindPhotoReactionBar(rootEl, ownerId, url) {
+  rootEl?.querySelectorAll("[data-photo-react]").forEach((b) =>
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePhotoReaction(ownerId, url, b.dataset.photoReact);
+    }));
+}
+
 /* Tap-a-person profile view: large photo, details, Chat / Like / Friend.
    Phone numbers are never shown here (displayName also hides phone-like
    names). Buttons use profile-* data attrs so renderPeople()'s document
@@ -1551,6 +1643,7 @@ function openPersonProfile(personId) {
       </div>
     </div>
     <div class="pv-body">
+      ${heroUrl ? photoReactionBarHtml(p.id, heroUrl) : ""}
       ${info.length ? `<div class="pv-info">${info.map(([ico, label, value]) => `
         <div class="pv-info-card">
           <span class="pv-info-ico">${ico}</span>
@@ -1564,7 +1657,7 @@ function openPersonProfile(personId) {
       <div class="pv-section-label pv-gallery-label">✦ ${t("pvPhotos")} · ${photos.length}</div>
       <div class="pv-gallery">${photos.map((u, i) => `
         <button type="button" class="pv-gallery-item" data-pv-photo="${i}">
-          <img src="${esc(u)}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
+          <img src="${esc(u)}" alt="" loading="lazy">${photoCountPill(p.id, u)}</button>`).join("")}</div>` : ""}
       <div class="pv-actions">
         <button class="pv-btn pv-btn-chat" data-profile-chat="${p.id}">
           <span class="pv-btn-ico">💬</span><span>Chat</span></button>
@@ -1582,12 +1675,14 @@ function openPersonProfile(personId) {
   state.profileViewId = p.id;
   const body = $("modalBody");
   const viewUrls = photos.length ? photos : (heroUrl ? [heroUrl] : []);
+  bindPhotoReactionBar(body, p.id, heroUrl);
   body.querySelector(".pv-hero")?.addEventListener("click", () =>
-    window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(viewUrls, 0));
+    window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(viewUrls, 0, { ownerId: p.id }));
   body.querySelectorAll("[data-pv-photo]").forEach((el) =>
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(photos, Number(el.dataset.pvPhoto));
+      window.ML_PHOTO_VIEW &&
+        window.ML_PHOTO_VIEW(photos, Number(el.dataset.pvPhoto), { ownerId: p.id });
     }));
   body.querySelector("[data-profile-chat]").addEventListener("click", () => {
     closeModal(); startDirectChat(p.id);
@@ -1777,38 +1872,79 @@ async function saveMyPhotos(photos) {
   renderGallery();
   return true;
 }
+/* Clean gallery tiles: no big ★/✕ overlays. Set-main / delete live in a
+   small ⋯ menu (also long-press the photo). Reaction counts show as a
+   small pill only when someone has reacted. */
+function openGalleryMenu(index) {
+  const url = myPhotos()[index]; if (!url) return;
+  document.getElementById("galleryMenu")?.remove();
+  const el = document.createElement("div");
+  el.id = "galleryMenu"; el.className = "gallery-menu-backdrop";
+  el.innerHTML = `<div class="gallery-menu" role="menu">
+      <img class="gallery-menu-img" src="${esc(url)}" alt="">
+      ${photoReactionBarHtml(state.me.id, url)}
+      <button type="button" data-gm="main">★ ${esc(t("gallerySetMain"))}</button>
+      <button type="button" data-gm="delete" class="danger">🗑 ${esc(t("galleryDelete"))}</button>
+      <button type="button" data-gm="cancel">${esc(t("cancel"))}</button>
+    </div>`;
+  document.body.appendChild(el);
+  const close = () => el.remove();
+  el.addEventListener("click", (e) => { if (e.target === el) close(); });
+  el.querySelector('[data-gm="cancel"]').addEventListener("click", close);
+  el.querySelector('[data-gm="delete"]').addEventListener("click", async () => {
+    close();
+    await saveMyPhotos(myPhotos().filter((_, i) => i !== index));
+    toast(t("deleted"));
+  });
+  el.querySelector('[data-gm="main"]').addEventListener("click", async () => {
+    close();
+    if (!state.demo) {
+      const { error } = await sb.from("profiles")
+        .update({ photo_url: url }).eq("id", state.me.id);
+      if (error) { toast(error.message); return; }
+    }
+    state.me.photo_url = url;
+    updateProfilePhotoPreview(url); renderGallery(); renderChats(); renderPeople();
+    toast(t("photoUploaded"));
+  });
+}
 function renderGallery() {
   const grid = $("galleryGrid"); if (!grid || !state.me) return;
   const photos = myPhotos();
   grid.innerHTML = photos.map((u, i) => `
-    <span class="gallery-item">
-      <img src="${esc(u)}" alt="" data-gallery-view="${i}" loading="lazy">
-      <button type="button" class="gallery-star${state.me.photo_url === u ? " is-main" : ""}" data-gallery-main="${i}" aria-label="${esc(t("galleryMain"))}">★</button>
-      <button type="button" class="gallery-del" data-gallery-del="${i}" aria-label="Delete">✕</button>
+    <span class="gallery-item${state.me.photo_url === u ? " is-main" : ""}" data-gallery-item="${i}">
+      <img src="${esc(u)}" alt="" data-gallery-view="${i}" loading="lazy" draggable="false">
+      ${photoCountPill(state.me.id, u)}
+      <button type="button" class="gallery-menu-btn" data-gallery-menu="${i}"
+        aria-label="${esc(t("galleryMenu"))}">⋯</button>
     </span>`).join("") +
     (photos.length < 10
       ? `<label class="gallery-add" for="galleryFile">${esc(t("galleryAdd"))}</label>`
       : "");
-  grid.querySelectorAll("[data-gallery-del]").forEach((el) =>
-    el.addEventListener("click", async () => {
-      const next = myPhotos().filter((_, i) => i !== Number(el.dataset.galleryDel));
-      await saveMyPhotos(next);
+  grid.querySelectorAll("[data-gallery-menu]").forEach((el) =>
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openGalleryMenu(Number(el.dataset.galleryMenu));
     }));
-  grid.querySelectorAll("[data-gallery-view]").forEach((el) =>
-    el.addEventListener("click", () =>
-      window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(myPhotos(), Number(el.dataset.galleryView))));
-  grid.querySelectorAll("[data-gallery-main]").forEach((el) =>
-    el.addEventListener("click", async () => {
-      const url = myPhotos()[Number(el.dataset.galleryMain)];
-      if (!state.demo) {
-        const { error } = await sb.from("profiles")
-          .update({ photo_url: url }).eq("id", state.me.id);
-        if (error) { toast(error.message); return; }
-      }
-      state.me.photo_url = url;
-      updateProfilePhotoPreview(url); renderGallery(); renderChats(); renderPeople();
-      toast(t("photoUploaded"));
-    }));
+  grid.querySelectorAll("[data-gallery-item]").forEach((item) => {
+    const i = Number(item.dataset.galleryItem);
+    let timer = null, longPressed = false;
+    item.addEventListener("pointerdown", () => {
+      longPressed = false;
+      timer = setTimeout(() => { longPressed = true; openGalleryMenu(i); }, 500);
+    });
+    const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
+    item.addEventListener("pointerup", cancel);
+    item.addEventListener("pointerleave", cancel);
+    item.addEventListener("pointercancel", cancel);
+    item.addEventListener("contextmenu", (e) => e.preventDefault());
+    item.addEventListener("click", (e) => {
+      if (longPressed) { longPressed = false; e.preventDefault(); return; }
+      if (e.target.closest("[data-gallery-menu]")) return;
+      window.ML_PHOTO_VIEW &&
+        window.ML_PHOTO_VIEW(myPhotos(), i, { ownerId: state.me.id });
+    });
+  });
 }
 async function handleGalleryFiles(files) {
   const room = 10 - myPhotos().length;
@@ -2000,7 +2136,8 @@ document.addEventListener("keydown", (e) => {
 });
 $("profileHeroPhotoBtn")?.addEventListener("click", () => {
   const urls = [...new Set([state.me?.photo_url, ...(state.me?.photos || [])].filter(Boolean))];
-  if (urls.length && window.ML_PHOTO_VIEW) window.ML_PHOTO_VIEW(urls, 0);
+  if (urls.length && window.ML_PHOTO_VIEW)
+    window.ML_PHOTO_VIEW(urls, 0, { ownerId: state.me.id });
 });
 $("galleryFile").addEventListener("change", (e) => {
   handleGalleryFiles(e.target.files); e.target.value = "";
