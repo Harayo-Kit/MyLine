@@ -91,7 +91,7 @@
                      { conversation_id: "ai-bot", user_id: "ai-helper", nickname: "" }] });
       state.messages["ai-bot"] = state.messages["ai-bot"] || [{
         id: "ai-welcome", sender_id: "ai-helper", kind: "text",
-        body: "မင်္ဂလာပါ၊ ကျွန်မက MyLine AI အကူပါ 🤖 App သုံးနည်း၊ အလုပ်အကိုင်၊ Theme ပြောင်းနည်း စတာတွေ မေးလို့ရပါတယ်။",
+        body: (window.I18N && window.I18N.lang === "th") ? "สวัสดีค่ะ ฉันคือผู้ช่วย AI ของ MyLine 🤖 ถามวิธีใช้แอป งาน หรือการเปลี่ยนธีมได้เลยค่ะ" : (window.I18N && window.I18N.lang === "en") ? "Hello, I am the MyLine AI assistant 🤖 Ask me how to use the app, jobs, or changing themes." : "မင်္ဂလာပါ၊ ကျွန်မက MyLine AI အကူပါ 🤖 App သုံးနည်း၊ အလုပ်အကိုင်၊ Theme ပြောင်းနည်း စတာတွေ မေးလို့ရပါတယ်။",
         created_at: new Date().toISOString() }];
       refreshLastMessages();
       state.lastRead["ai-bot"] = new Date().toISOString();
@@ -101,6 +101,27 @@
     factory: "", area: "", photo_url: "", bio: "AI အကူ", last_seen_at: null };
   function aiReply(q) {
     const s = q.toLowerCase();
+    const L = (window.I18N && window.I18N.lang) || "my";
+    if (L === "th") {
+      if (/ธีม|theme|สี|พื้นหลัง/.test(s)) return "เปลี่ยนธีม: ไปที่โปรไฟล์ → 🎨 เลือกธีม แล้วแตะรูปที่ชอบ คุณปรับสีเองได้ด้วยค่ะ";
+      if (/งาน|job|โรงงาน/.test(s)) return "ดูงานได้ที่แท็บงานด้านล่าง หากต้องการโพสต์งาน ให้แตะปุ่ม + โพสต์งานค่ะ";
+      if (/รูป|photo|โปรไฟล์|อวาตาร์/.test(s)) return "อัปโหลดรูปโปรไฟล์: ในแท็บโปรไฟล์ แตะรูปของคุณแล้วเลือกรูป คุณเพิ่มรูปได้และเลือกอวาตาร์ได้ด้วยค่ะ";
+      if (/โทร|call|วิดีโอ/.test(s)) return "โทรได้โดยเข้าแชทแล้วแตะปุ่ม 📞 (เสียง) หรือ 🎥 (วิดีโอ) ด้านบน การโทรใช้สำหรับแชทตัวต่อตัวค่ะ";
+      if (/รหัสผ่าน|password/.test(s)) return "เปลี่ยนรหัสผ่าน: โปรไฟล์ → 🔒 ความเป็นส่วนตัว ใส่รหัสผ่านใหม่แล้วบันทึกค่ะ";
+      if (/บล็อก|block/.test(s)) return "บล็อกได้โดยกดค้างที่ชื่อในรายการแชท (หรือแตะ ⋮) แล้วเลือกบล็อกค่ะ";
+      if (/สวัสดี|hello|hi/.test(s)) return "สวัสดีค่ะ 💗 ให้ช่วยอะไรดีคะ ถามเรื่องธีม งาน รูปโปรไฟล์ หรือการโทรได้เลยค่ะ";
+      return "ฉันจะช่วยเท่าที่ทำได้ค่ะ 🤖 ลองถามวิธีเปลี่ยนธีม งาน รูปโปรไฟล์ การโทร หรือการเปลี่ยนรหัสผ่านดูค่ะ";
+    }
+    if (L === "en") {
+      if (/theme|colour|color|background/.test(s)) return "To change theme: Profile → 🎨 Choose theme, then tap a picture you like. You can also customise colours.";
+      if (/job|factory|work/.test(s)) return "See jobs in the Jobs tab below. To post a job, tap + Post a job.";
+      if (/photo|profile|avatar/.test(s)) return "To upload a profile photo: in the Profile tab, tap your photo and choose one. You can also pick an avatar.";
+      if (/call|video/.test(s)) return "To call, open a chat and tap 📞 (voice) or 🎥 (video) at the top. Calls are 1-to-1 only.";
+      if (/password/.test(s)) return "To change password: Profile → 🔒 Privacy, enter a new password and save.";
+      if (/block/.test(s)) return "To block: long-press a chat in the chat list (or tap ⋮) and choose Block.";
+      if (/hello|hi/.test(s)) return "Hello 💗 How can I help? Ask about themes, jobs, profile photos or calls.";
+      return "I will help as much as I can 🤖 Try asking about themes, jobs, profile photos, calls or changing your password.";
+    }
     if (/theme|အရောင်|background/.test(s))
       return "Theme ပြောင်းရန်: Profile → 🎨 Theme ရွေးရန် ကို နှိပ်ပြီး ကြိုက်တဲ့ ပုံလေး ရွေးပါ။ အရောင် ကိုယ်တိုင်လည်း ပြင်လို့ရပါတယ်။";
     if (/အလုပ်|job|factory|စက်ရုံ/.test(s))
