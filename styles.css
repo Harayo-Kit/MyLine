@@ -2894,3 +2894,27 @@ body,.splash,.chat-view{
 .preview-galaxy{background-image:linear-gradient(140deg,#2e1065,#7c3aed 48%,#020617)}
 .preview-bigcity{background-image:linear-gradient(140deg,#0f172a,#0369a1 48%,#831843)}
 .preview-skyscraper{background-image:linear-gradient(140deg,#f0f9ff,#38bdf8 45%,#1e293b)}
+
+/* People / friend list — compact stylish cards */
+#peopleList{display:flex;flex-direction:column;gap:8px}
+.person-row{padding:10px 12px!important;border-radius:18px!important;align-items:center}
+.person-row .row-main{min-width:0}
+.person-tap{gap:10px!important;align-items:center!important}
+.person-row .avatar{width:52px!important;height:52px!important;flex:0 0 52px;font-size:1.15rem}
+.person-row .row-name{font-size:.98rem;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.person-row .username-label{display:inline;font-size:.78rem;margin-left:2px}
+.person-row .row-sub{font-size:.8rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.person-row .looking-for{display:inline-block;font-size:.78rem;margin-top:1px}
+.person-row .person-bio{font-size:.82rem;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.person-row .liked-you{font-size:.72rem;padding:2px 8px;margin-top:2px}
+.person-actions{display:flex!important;align-items:center;gap:6px!important;flex-wrap:nowrap!important;margin-top:8px!important}
+.person-actions .btn,.person-actions .friend-tag{min-height:32px!important;height:32px;padding:4px 11px!important;font-size:.82rem!important;border-radius:999px!important;white-space:nowrap;flex:0 0 auto}
+.person-actions .pc-icon{width:32px;padding:0!important;font-size:.85rem!important;color:var(--muted)}
+.pc-spacer{flex:1 1 auto}
+@media (max-width:380px){.person-actions .btn{padding:4px 8px!important;font-size:.78rem!important}}
+.person-tap{align-items:flex-start!important}
+.person-row .avatar{margin-top:2px}
+.person-actions{gap:5px!important}
+.person-actions .btn,.person-actions .friend-tag{padding:4px 8px!important;font-size:.76rem!important;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.person-actions .pc-icon{width:30px;flex:0 0 30px}
+.pc-spacer{display:none}

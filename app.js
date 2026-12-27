@@ -758,13 +758,13 @@ function friendButtons(p, prefix = "friend") {
   return `<button class="btn btn-small btn-primary" data-${prefix}-accept="${p.id}">${t("friendAccept")}</button>
           <button class="btn btn-small btn-ghost" data-${prefix}-remove="${p.id}">${t("friendDecline")}</button>`;
 }
-function likeButton(p, attr = "data-like") {
+function likeButton(p, attr = "data-like", compact = false) {
   const heart = `<span class="heart-ico" aria-hidden="true">♥</span>`;
   if (isMatch(p.id))
     return `<span class="friend-tag match-tag">${heart}${t("matchTag")}</span>`;
   const label = (iLiked(p.id) ? t("liked") : t("like")).replace(/^[♥♡]\s*/, "");
   return `<button class="btn btn-small like-btn${iLiked(p.id) ? " liked" : ""}"
-    ${attr}="${p.id}" aria-pressed="${iLiked(p.id)}">${heart}<span>${esc(label)}</span></button>`;
+    ${attr}="${p.id}" aria-pressed="${iLiked(p.id)}" title="${esc(label)}" aria-label="${esc(label)}">${heart}${compact ? "" : `<span>${esc(label)}</span>`}</button>`;
 }
 function showMatch(personId) {
   const person = personById(personId);
@@ -792,7 +792,7 @@ function personCard(p, likedAt = null) {
     km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
     .filter(Boolean).join(" · ");
   const avatar = avatarHtml(p);
-  const likeBtn = likeButton(p);
+  const likeBtn = likeButton(p, "data-like", true);
   return `<div class="row person-row">
     <span class="row-main">
       <button class="person-tap" data-profile-view="${p.id}"
@@ -808,13 +808,12 @@ function personCard(p, likedAt = null) {
         </span>
       </button>
       <span class="person-actions">
-        <button class="btn btn-small btn-primary" data-person="${p.id}">${t("chatBtn")}</button>
+        <button class="btn btn-small btn-primary pc-btn" data-person="${p.id}" title="${esc(t("chatBtn"))}" aria-label="${esc(t("chatBtn"))}">💬</button>
         ${likeBtn}
         ${friendButtons(p)}
-      </span>
-      <span class="person-actions safety-actions">
-        <button class="btn btn-small btn-ghost" data-block="${p.id}">${t("block")}</button>
-        <button class="btn btn-small btn-ghost" data-report="${p.id}">${t("report")}</button>
+        <span class="pc-spacer"></span>
+        <button class="btn btn-small btn-ghost pc-icon" data-block="${p.id}" title="${esc(t("block"))}" aria-label="${esc(t("block"))}">🚫</button>
+        <button class="btn btn-small btn-ghost pc-icon" data-report="${p.id}" title="${esc(t("report"))}" aria-label="${esc(t("report"))}">⚑</button>
       </span>
     </span>
   </div>`;
