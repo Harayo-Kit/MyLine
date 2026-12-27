@@ -3015,3 +3015,18 @@ body,.splash,.chat-view{
   text-align:center;justify-content:center;max-width:86%}
 .person-blurred .person-tap{cursor:pointer}
 .swipe-btn-chat:disabled{opacity:.35;cursor:not-allowed;filter:grayscale(.6)}
+
+/* 5 improvements: quick entry, primary buttons, profile completeness */
+.auth-quick{margin:2px 0 10px;font-size:.9rem;font-weight:700;color:var(--accent,#c2185b);text-align:center;line-height:1.45}
+.profile-complete{margin:12px 0 4px;padding:14px 16px;border-radius:18px;background:var(--card,#fff);border:1px solid var(--hairline,rgba(0,0,0,.08));box-shadow:0 10px 28px -18px var(--shadow,rgba(0,0,0,.35))}
+.pc-head{display:flex;justify-content:space-between;align-items:center;font-weight:800}
+.pc-head strong{font-size:1.25rem;color:var(--accent,#c2185b)}
+.pc-bar{height:10px;border-radius:999px;background:rgba(128,128,128,.18);overflow:hidden;margin:8px 0}
+.pc-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#6d071a,#e11d63,#ff4d6d);transition:width .5s ease}
+.pc-tip{margin:4px 0 10px;font-size:.88rem;color:var(--muted,#777)}
+.pc-next{width:100%}
+.person-actions .pc-btn,.person-actions .like-btn{font-weight:800}
+.person-actions .pc-icon{opacity:.55}
+.person-actions{gap:4px!important}
+.person-actions .btn{padding:4px 7px!important;font-size:.74rem!important;min-width:0!important}
+.person-actions .pc-icon{width:26px!important;flex:0 0 26px!important;padding:0!important}

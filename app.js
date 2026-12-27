@@ -26,7 +26,7 @@ const state = {
   peopleMode: "discover", // discover (Tinder-style swipe) | list
   swipePasses: null,   // Set of passed person ids (loaded per account)
   swipeBusy: false,
-  tab: "chats",
+  tab: "people", // Discover swipe is the first screen
   openChatId: null,
   profileViewId: null, // person whose profile view modal is open
   chatSearch: "",
@@ -930,7 +930,7 @@ function personCard(p, likedAt = null) {
     km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
     .filter(Boolean).join(" · ");
   const avatar = avatarHtml(p);
-  const likeBtn = likeButton(p, "data-like", true);
+  const likeBtn = likeButton(p, "data-like", false);
   return `<div class="row person-row">
     <span class="row-main">
       <button class="person-tap" data-profile-view="${p.id}"
@@ -946,7 +946,7 @@ function personCard(p, likedAt = null) {
         </span>
       </button>
       <span class="person-actions">
-        <button class="btn btn-small btn-primary pc-btn" data-person="${p.id}" title="${esc(t("chatBtn"))}" aria-label="${esc(t("chatBtn"))}">💬</button>
+        <button class="btn btn-small btn-primary pc-btn" data-person="${p.id}" title="${esc(t("chatBtn"))}" aria-label="${esc(t("chatBtn"))}">💬 <span>${esc(t("chatBtn"))}</span></button>
         ${likeBtn}
         ${friendButtons(p)}
         <span class="pc-spacer"></span>
@@ -1244,6 +1244,11 @@ function renderPeople() {
     .filter((p) => personMatchesSearch(p, q));
   if (state.peopleFilter === "female" || state.peopleFilter === "male")
     rows = rows.filter((p) => p.gender === state.peopleFilter);
+  // Nearby first everywhere: same area, then distance, then the rest.
+  if (state.peopleFilter !== "friends" && state.peopleFilter !== "likedMe")
+    rows = rows.map((p) => ({ p, same: sameArea(state.me, p) ? 0 : 1,
+        km: distanceKm(state.me, p) ?? 1e9 }))
+      .sort((a, b) => a.same - b.same || a.km - b.km).map((x) => x.p);
   let head = "";
   if (state.peopleFilter === "nearby") {
     rows = rows
@@ -1412,6 +1417,40 @@ function openJobForm() {
   });
 }
 
+/* Profile completeness %: nudges photo/bio/area etc. */
+function profileCompleteness() {
+  const me = state.me || {};
+  const items = [
+    { ok: hasValidName(me), act: "edit" },
+    { ok: !!me.photo_url, act: "photo", label: "pcAddPhoto" },
+    { ok: Array.isArray(me.photos) && me.photos.length > 0, act: "photo", label: "pcAddPhoto" },
+    { ok: !!me.age, act: "edit" },
+    { ok: !!me.gender, act: "edit" },
+    { ok: !!me.area, act: "edit", label: "pcAddArea" },
+    { ok: !!me.factory, act: "edit" },
+    { ok: !!(me.bio && me.bio.trim()), act: "edit", label: "pcAddBio" },
+    { ok: !!me.looking_for, act: "edit" },
+    { ok: Array.isArray(me.languages) && me.languages.length > 0, act: "edit" },
+  ];
+  const done = items.filter((i) => i.ok).length;
+  return { pct: Math.round(done / items.length * 100),
+           next: items.find((i) => !i.ok && i.label) || items.find((i) => !i.ok) };
+}
+function renderProfileComplete() {
+  const box = $("profileComplete"); if (!box || !state.me) return;
+  const { pct, next } = profileCompleteness();
+  box.innerHTML = `
+    <div class="pc-head"><span>${esc(t("profileComplete"))}</span><strong>${pct}%</strong></div>
+    <div class="pc-bar"><span style="width:${pct}%"></span></div>
+    ${pct >= 100
+      ? `<p class="pc-tip">${esc(t("profileCompleteDone"))}</p>`
+      : `<p class="pc-tip">${esc(t("pcTip"))}</p>
+         <button type="button" class="btn btn-primary pc-next" id="pcNextBtn">${esc(t(next?.label || "pcAddMore"))}</button>`}`;
+  $("pcNextBtn")?.addEventListener("click", () => {
+    if (next?.act === "photo") $("profilePhotoFile")?.click();
+    else openProfileSheet("edit");
+  });
+}
 function renderProfile() {
   if (!state.me) return;
   $("profileNameHint").classList.toggle("hidden", hasValidName(state.me));
@@ -1433,6 +1472,7 @@ function renderProfile() {
   $("profilePhoto").value = /^https?:/.test(state.me.photo_url || "")
     ? state.me.photo_url : "";
   $("profileHeroName").textContent = displayName(state.me);
+  renderProfileComplete();
   updateProfilePhotoPreview(state.me.photo_url || "");
   renderGallery();
   renderAvatarPickers();
@@ -1476,7 +1516,7 @@ async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
       $("profilePhoto").value = "";
       updateProfilePhotoPreview(reader.result);
       renderAvatarPickers();
-      msg.textContent = t("photoUploaded") + " (Demo)";
+      msg.textContent = t("photoUploaded") + " (Demo)"; renderProfileComplete();
       renderPeople(); renderChats();
     };
     reader.readAsDataURL(file);
@@ -1500,7 +1540,7 @@ async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
     $("profilePhoto").value = url;
     updateProfilePhotoPreview(url);
     renderAvatarPickers();
-    msg.textContent = t("photoUploaded");
+    msg.textContent = t("photoUploaded"); renderProfileComplete();
     renderPeople(); renderChats();
   } catch (err) {
     msg.textContent = t("photoFailed", { error: err.message || err });
@@ -2116,7 +2156,7 @@ function openGroupForm() {
 }
 
 /* ---------------- Auth ---------------- */
-let authMode = "login"; // login | signup
+let authMode = "signup"; // quick entry first: phone + name/age only
 let authTab = "phone";  // phone | email
 function setAuthTab(tab) {
   authTab = tab;
@@ -2149,6 +2189,8 @@ function setAuthMode(mode) {
   $("nameField").classList.toggle("hidden", !signup);
   $("ageField").classList.toggle("hidden", !signup);
   $("authToggle").textContent = signup ? t("toLogin") : t("toSignup");
+  const qh = $("authQuickHint");
+  if (qh) qh.textContent = signup ? t("quickEntry") : t("quickLogin");
   $("authError").textContent = "";
 }
 $("authToggle").addEventListener("click", () =>
