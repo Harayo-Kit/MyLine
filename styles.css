@@ -2988,3 +2988,14 @@ body,.splash,.chat-view{
 @media (max-width:420px){.swipe-stack{height:min(46vh,420px);min-height:330px}
   .swipe-name{font-size:1.65rem}}
 @media (prefers-reduced-motion:reduce){.swipe-card{transition:none}}
+
+/* Daily like quota (10/day) */
+.like-quota{text-align:center;margin:6px auto 10px;padding:8px 14px;max-width:440px;
+  border-radius:999px;font-weight:700;font-size:.9rem;color:#9d174d;
+  background:linear-gradient(135deg,rgba(255,77,109,.14),rgba(225,29,99,.08));
+  border:1px solid rgba(225,29,99,.25)}
+.like-quota.exhausted{color:#7f1d3a;background:rgba(127,29,58,.10)}
+.like-quota-hearts{letter-spacing:2px;color:#e11d63}
+.like-quota-hearts .dim{color:rgba(225,29,99,.25)}
+.like-quota.big{font-size:1.05rem}
+.swipe-btn-like:disabled{opacity:.35;cursor:not-allowed;filter:grayscale(.6)}

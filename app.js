@@ -32,6 +32,8 @@ const state = {
   chatSearch: "",
   lastRead: {},        // conversationId -> ISO time last opened (unread dots)
   knownMatches: null,  // Set of matched person ids, for new-match modal
+  likeQuotaServer: null, // {used,remaining,reset_at} from my_like_status()
+  myLikeEvents: [],    // demo/fallback like timestamps (unlike never refunds)
   realtimeChannel: null,
   pollTimer: null
 };
@@ -340,6 +342,8 @@ function demoData() {
       created_at: new Date(now - 50 * min).toISOString() }
   ];
   state.blocks = [];
+  state.myLikeEvents = [];
+  state.likeQuotaServer = null;
   state.people[1].photos = [PRESET_AVATARS[16], PRESET_AVATARS[20], PRESET_AVATARS[24]];
   state.me.photos = [PRESET_AVATARS[18], PRESET_AVATARS[22], PRESET_AVATARS[26]];
   state.me.photo_url = state.me.photos[0];
@@ -432,7 +436,7 @@ function markRead(convId) {
 async function loadAll() {
   if (state.demo) { demoData(); return; }
   const { data: { user } } = await sb.auth.getUser();
-  const [profiles, publicProfiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions] = await Promise.all([
+  const [profiles, publicProfiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions, likeStatus] = await Promise.all([
     // Own row (+ all rows for admins) incl. private phone/email.
     sb.from("profiles").select("*"),
     // Everyone else via the public view: NO phone/email columns.
@@ -449,7 +453,9 @@ async function loadAll() {
     sb.from("blocks").select("*"),
     sb.from("message_reactions").select("*"),
     // Tolerant: empty until supabase/photo-reactions.sql has been run.
-    sb.from("photo_reactions").select("*")
+    sb.from("photo_reactions").select("*"),
+    // Daily-like quota (tolerant until supabase/like-limit.sql is run).
+    sb.rpc("my_like_status")
   ]);
   for (const r of [profiles, convs, members, jobs, friendships, likes, blocks])
     if (r.error) throw r.error;
@@ -460,6 +466,8 @@ async function loadAll() {
   state.blocks = blocks.data;
   state.reactions = reactions.error ? [] : reactions.data;
   state.photoReactions = photoReactions.error ? [] : (photoReactions.data || []);
+  state.likeQuotaServer = (!likeStatus.error && likeStatus.data)
+    ? (Array.isArray(likeStatus.data) ? likeStatus.data[0] : likeStatus.data) : null;
   const publicRows = publicProfiles.error ? profiles.data : publicProfiles.data;
   const fullById = new Map(profiles.data.map((p) => [p.id, p]));
   state.me = fullById.get(user.id) ||
@@ -617,6 +625,64 @@ function likedMeEntries() {
     .map((l) => ({ like: l, person: personById(l.liker_id) }))
     .filter((x) => x.person && !isBlocked(x.person.id) && !x.person.banned);
 }
+/* Daily like limit: 10 likes per rolling 24 hours. Server enforces it
+   with a trigger + like_events ledger (supabase/like-limit.sql), so
+   unliking does not refund a like. Client shows remaining + countdown. */
+const LIKE_DAILY_LIMIT = 10;
+function likeQuota() {
+  const now = Date.now(), day = 24 * 60 * 60 * 1000;
+  if (state.likeQuotaServer) {
+    const used = Math.min(LIKE_DAILY_LIMIT, Number(state.likeQuotaServer.used) || 0);
+    return { used, remaining: Math.max(0, LIKE_DAILY_LIMIT - used),
+      resetAt: state.likeQuotaServer.reset_at
+        ? new Date(state.likeQuotaServer.reset_at).getTime() : null };
+  }
+  const events = (state.myLikeEvents.length ? state.myLikeEvents
+    : state.likes.filter((l) => l.liker_id === state.me.id)
+        .map((l) => l.created_at))
+    .map((x) => new Date(x).getTime()).filter((x) => x > now - day)
+    .sort((a, b) => a - b);
+  const used = Math.min(LIKE_DAILY_LIMIT, events.length);
+  return { used, remaining: LIKE_DAILY_LIMIT - used,
+    resetAt: used >= LIKE_DAILY_LIMIT && events.length ? events[0] + day : null };
+}
+function fmtCountdown(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m ${String(ss).padStart(2, "0")}s`
+    : `${m}m ${String(ss).padStart(2, "0")}s`;
+}
+function renderLikeQuota() {
+  const el = $("likeQuotaBar"); if (!el || !state.me) return;
+  const q = likeQuota();
+  el.classList.toggle("exhausted", q.remaining <= 0);
+  el.innerHTML = q.remaining > 0
+    ? `<span class="like-quota-hearts">${"♥".repeat(q.remaining)}<span class="dim">${"♥".repeat(q.used)}</span></span> ${esc(t("likeQuota", { n: q.remaining }))}`
+    : `${esc(t("likeLimitTitle"))} · <span data-like-countdown>${q.resetAt ? esc(t("likeLimitWait", { time: fmtCountdown(q.resetAt - Date.now()) })) : ""}</span>`;
+}
+function showLikeLimit() {
+  const q = likeQuota();
+  const wait = q.resetAt ? fmtCountdown(q.resetAt - Date.now()) : "24h";
+  openModal(t("likeLimitTitle"), `
+    <div class="match-box"><div class="match-heart">♥</div>
+    <p>${esc(t("likeLimitBody", { time: wait }))}</p>
+    <p class="like-quota big" data-like-countdown>${esc(t("likeLimitWait", { time: wait }))}</p></div>`);
+  renderLikeQuota();
+}
+setInterval(() => {
+  if (!state.me) return;
+  const q = likeQuota();
+  document.querySelectorAll("[data-like-countdown]").forEach((el) => {
+    if (q.resetAt) el.textContent = t("likeLimitWait", { time: fmtCountdown(q.resetAt - Date.now()) });
+  });
+  if (q.remaining <= 0 && q.resetAt && Date.now() >= q.resetAt) {
+    state.likeQuotaServer = null;
+    state.myLikeEvents = state.myLikeEvents.filter(
+      (x) => new Date(x).getTime() > Date.now() - 24 * 60 * 60 * 1000);
+    if (!state.demo) loadAll().then(() => renderPeople()).catch(() => {});
+    renderPeople();
+  }
+}, 1000);
 const LOOKING_FOR = () => ({ friends: t("lfFriends"), partner: t("lfPartner"), both: t("lfBoth") });
 
 
@@ -862,19 +928,27 @@ async function likeAction(personId, opts = {}) {
     if (error) { toast(error.message); return; }
     await loadAll(); renderPeople(); refreshProfileView(); return;
   }
+  if (likeQuota().remaining <= 0) { showLikeLimit(); return false; }
   if (state.demo) {
-    state.likes.push({ liker_id: state.me.id, liked_id: personId,
-      created_at: new Date().toISOString() });
+    const ts = new Date().toISOString();
+    state.likes.push({ liker_id: state.me.id, liked_id: personId, created_at: ts });
+    state.myLikeEvents.push(ts);
   } else {
     const { error } = await sb.from("likes")
       .insert({ liker_id: state.me.id, liked_id: personId });
-    if (error) { toast(error.message); return; }
+    if (error) {
+      if (/LIKE_LIMIT|daily like/i.test(error.message || "")) {
+        await loadAll().catch(() => {}); renderPeople(); showLikeLimit();
+      } else toast(error.message);
+      return false;
+    }
     await loadAll();
   }
   renderPeople();
   if (state.knownMatches) state.knownMatches.add(personId);
   if (isMatch(personId)) showMatch(personId);
   else { if (!opts.silent) toast(t("likeSent")); refreshProfileView(); }
+  return true;
 }
 
 async function blockAction(personId) {
@@ -1015,7 +1089,7 @@ function renderSwipeDeck() {
         ${swipePassSet().size ? "" : "disabled"} title="${esc(t("swipeUndo"))}" aria-label="${esc(t("swipeUndo"))}">↩</button>
       <button type="button" class="swipe-btn swipe-btn-pass" id="swipePassBtn"
         title="${esc(t("swipePass"))}" aria-label="${esc(t("swipePass"))}">✕</button>
-      <button type="button" class="swipe-btn swipe-btn-like" id="swipeLikeBtn"
+      <button type="button" class="swipe-btn swipe-btn-like" id="swipeLikeBtn" ${likeQuota().remaining <= 0 ? "disabled" : ""}
         title="${esc(t("swipeLike"))}" aria-label="${esc(t("swipeLike"))}">♥</button>
       <button type="button" class="swipe-btn swipe-btn-chat" id="swipeChatBtn"
         title="${esc(t("chatBtn"))}" aria-label="${esc(t("chatBtn"))}">💬</button>
@@ -1057,7 +1131,14 @@ function bindSwipeDrag(card, personId) {
     if (!dragging) return;
     dragging = false;
     card.classList.remove("swipe-dragging");
-    if (Math.abs(dx) >= 90) { swipeDecide(personId, dx > 0, card); return; }
+    if (Math.abs(dx) >= 90) {
+      if (dx > 0 && likeQuota().remaining <= 0) {
+        card.style.transform = "";
+        if (likeStamp) likeStamp.style.opacity = 0;
+        showLikeLimit(); return;
+      }
+      swipeDecide(personId, dx > 0, card); return;
+    }
     card.style.transform = "";
     if (likeStamp) likeStamp.style.opacity = 0;
     if (passStamp) passStamp.style.opacity = 0;
@@ -1068,6 +1149,7 @@ function bindSwipeDrag(card, personId) {
 }
 async function swipeDecide(personId, liked, cardEl = null) {
   if (state.swipeBusy) return;
+  if (liked && likeQuota().remaining <= 0) { showLikeLimit(); return; }
   state.swipeBusy = true;
   const card = cardEl || document.querySelector(".swipe-top");
   if (card) {
@@ -1089,6 +1171,7 @@ async function swipeDecide(personId, liked, cardEl = null) {
 }
 
 function renderPeople() {
+  renderLikeQuota();
   const q = ($("peopleSearch").value || "").trim().toLowerCase();
   // Discover (swipe) is the default view; searching switches to the list.
   if (q && state.peopleMode === "discover") state.peopleMode = "list";
