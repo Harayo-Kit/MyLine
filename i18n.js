@@ -4,7 +4,7 @@
 (function () {
   const STRINGS = {
     my: {
-      title: "MyLine",
+      title: "MyLine", peTitle:"แก้ไขรูป",peCancel:"ยกเลิก",peDone:"เสร็จ",peHint:"ลากเพื่อเลื่อน · เลื่อนเพื่อซูม",peFree:"อิสระ",peRotate:"หมุน",peZoom:"ซูม",peStraight:"ปรับตรง",peBright:"ความสว่าง",filterNormal:"ปกติ",filterWarm:"อบอุ่น",filterCool:"เย็น",filterVivid:"สดใส",filterMono:"ขาวดำ",filterRose:"กุหลาบ", peTitle:"Edit photo",peCancel:"Cancel",peDone:"Done",peHint:"Drag to move · slider to zoom",peFree:"Free",peRotate:"Rotate",peZoom:"Zoom",peStraight:"Straighten",peBright:"Brightness",filterNormal:"Normal",filterWarm:"Warm",filterCool:"Cool",filterVivid:"Vivid",filterMono:"Mono",filterRose:"Rose", peTitle:"ဓာတ်ပုံ ပြင်ရန်",peCancel:"မလုပ်တော့",peDone:"ပြီးပြီ",peHint:"ဆွဲရွှေ့ပါ · slider နဲ့ zoom",peFree:"လွတ်လပ်",peRotate:"လှည့်ရန်",peZoom:"Zoom",peStraight:"တည့်အောင်",peBright:"အလင်း",filterNormal:"ပုံမှန်",filterWarm:"နွေးထွေး",filterCool:"အေးမြ",filterVivid:"တောက်ပ",filterMono:"အဖြူအမည်း",filterRose:"Rose",
       splashWelcome: "မင်္ဂလာပါ ကြိုဆိုပါတယ်ရှင့်",
       splashEnter: "ဝင်ရန်",
       demoBanner: "<strong>DEMO</strong> — အစမ်းဒေတာသာ ဖြစ်ပြီး ပြောင်းလဲမှုများ မသိမ်းပါ။",
@@ -249,7 +249,7 @@
       menuAvatar: "🎭 Avatar ရွေးရန်",
       menuTheme: "🎨 Theme ရွေးရန်",
       menuLanguage: "🌐 ဘာသာစကား",
-      galleryHint: "ပုံကို နှိပ်ရင် အဓိကပုံ ဖြစ်မယ်။ ✕ နှိပ်ရင် ဖျက်မယ်။",
+      galleryHint: "ပုံနှိပ်ရင် အကြီးမြင်ရမယ်။ ★ အဓိကပုံ။ ✕ ဖျက်ရန်။",
       galleryAdd: "＋ ပုံထည့်ရန်",
       galleryFull: "ပုံပြည့်နေပြီ",
       galleryMain: "အဓိက",
@@ -627,7 +627,7 @@
       menuAvatar: "🎭 Choose avatar",
       menuTheme: "🎨 Choose theme",
       menuLanguage: "🌐 Language",
-      galleryHint: "Tap a photo to make it your main photo. Tap ✕ to delete.",
+      galleryHint: "Tap a photo to view large. ★ main photo. ✕ delete.",
       galleryAdd: "＋ Add photos",
       galleryFull: "Gallery full",
       galleryMain: "Main",
@@ -1005,7 +1005,7 @@
       menuAvatar: "🎭 เลือกอวาตาร์",
       menuTheme: "🎨 เลือกธีม",
       menuLanguage: "🌐 ภาษา",
-      galleryHint: "แตะรูปเพื่อตั้งเป็นรูปหลัก แตะ ✕ เพื่อลบ",
+      galleryHint: "แตะรูปเพื่อดูใหญ่ ★ รูปหลัก ✕ ลบ",
       galleryAdd: "＋ เพิ่มรูป",
       galleryFull: "แกลเลอรีเต็มแล้ว",
       galleryMain: "หลัก",

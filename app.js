@@ -1089,6 +1089,7 @@ function renderProfile() {
     ? state.me.photo_url : "";
   $("profileHeroName").textContent = displayName(state.me);
   updateProfilePhotoPreview(state.me.photo_url || "");
+  renderGallery();
   renderAvatarPickers();
   if ($("profileUsername")) $("profileUsername").value = state.me.username || "";
   if ($("privacyHideLastSeen")) $("privacyHideLastSeen").checked = !!state.me.hide_last_seen;
@@ -1117,6 +1118,10 @@ function updateProfilePhotoPreview(url) {
 async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
   const msg = $(msgId);
   if (!file) return;
+  if (window.ML_PHOTO_EDIT && file.type.startsWith("image/")) {
+    file = await window.ML_PHOTO_EDIT(file, { aspect: 1 });
+    if (!file) return;
+  }
   if (!file.type.startsWith("image/")) { msg.textContent = t("photoNotImage"); return; }
   if (file.size > 5 * 1024 * 1024) { msg.textContent = t("photoTooLarge"); return; }
   if (state.demo) {
@@ -1166,8 +1171,8 @@ function msgContentHtml(m) {
   if (m.unsent_at) return `<span class="unsent">${esc(t("unsentMsg"))}</span>`;
   let html = "";
   if (m.kind === "image" && m.attachment_url)
-    html += `<a href="${esc(m.attachment_url)}" target="_blank" rel="noopener noreferrer">` +
-      `<img class="att-img" src="${esc(m.attachment_url)}" alt="${esc(m.attachment_name || t("photoMsg"))}"></a>`;
+    html += `<button type="button" class="att-img-btn" data-view-photo="${esc(m.attachment_url)}">` +
+      `<img class="att-img" src="${esc(m.attachment_url)}" alt="${esc(m.attachment_name || t("photoMsg"))}"></button>`;
   else if (m.kind === "video" && m.attachment_url)
     html += `<video class="att-video" src="${esc(m.attachment_url)}" controls playsinline></video>`;
   else if (m.kind === "file" && m.attachment_url)
@@ -1310,6 +1315,10 @@ async function unsendAction(messageId) {
 async function sendAttachment(file) {
   const convId = state.openChatId; if (!convId || !file) return;
   if (file.size > 25 * 1024 * 1024) { toast(t("fileTooLarge")); return; }
+  if (file.type.startsWith("image/") && window.ML_PHOTO_EDIT) {
+    file = await window.ML_PHOTO_EDIT(file, {});
+    if (!file) return;
+  }
   const kind = file.type.startsWith("image/") ? "image"
     : file.type.startsWith("video/") ? "video"
     : file.type.startsWith("audio/") ? "audio" : "file";
@@ -1553,9 +1562,9 @@ function openPersonProfile(personId) {
       ${p.bio ? `<div class="pv-bio"><span class="pv-section-label">✦ ${t("pvAbout")}</span><p>${esc(p.bio)}</p></div>` : ""}
       ${photos.length ? `
       <div class="pv-section-label pv-gallery-label">✦ ${t("pvPhotos")} · ${photos.length}</div>
-      <div class="pv-gallery">${photos.map((u) => `
-        <a class="pv-gallery-item" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
-          <img src="${esc(u)}" alt="" loading="lazy"></a>`).join("")}</div>` : ""}
+      <div class="pv-gallery">${photos.map((u, i) => `
+        <button type="button" class="pv-gallery-item" data-pv-photo="${i}">
+          <img src="${esc(u)}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
       <div class="pv-actions">
         <button class="pv-btn pv-btn-chat" data-profile-chat="${p.id}">
           <span class="pv-btn-ico">💬</span><span>Chat</span></button>
@@ -1572,6 +1581,14 @@ function openPersonProfile(personId) {
   $("modalBackdrop").classList.add("pv-backdrop");
   state.profileViewId = p.id;
   const body = $("modalBody");
+  const viewUrls = photos.length ? photos : (heroUrl ? [heroUrl] : []);
+  body.querySelector(".pv-hero")?.addEventListener("click", () =>
+    window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(viewUrls, 0));
+  body.querySelectorAll("[data-pv-photo]").forEach((el) =>
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(photos, Number(el.dataset.pvPhoto));
+    }));
   body.querySelector("[data-profile-chat]").addEventListener("click", () => {
     closeModal(); startDirectChat(p.id);
   });
@@ -1592,6 +1609,10 @@ function openPersonProfile(personId) {
 function refreshProfileView() {
   if (state.profileViewId) openPersonProfile(state.profileViewId);
 }
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-view-photo]");
+  if (b && window.ML_PHOTO_VIEW) window.ML_PHOTO_VIEW([b.dataset.viewPhoto], 0);
+});
 $("modalClose").addEventListener("click", closeModal);
 $("modalBackdrop").addEventListener("click", (e) => {
   if (e.target === $("modalBackdrop")) closeModal();
@@ -1761,9 +1782,8 @@ function renderGallery() {
   const photos = myPhotos();
   grid.innerHTML = photos.map((u, i) => `
     <span class="gallery-item">
-      <img src="${esc(u)}" alt="" data-gallery-main="${i}">
-      ${state.me.photo_url === u
-        ? `<span class="gallery-main-badge">${esc(t("galleryMain"))}</span>` : ""}
+      <img src="${esc(u)}" alt="" data-gallery-view="${i}" loading="lazy">
+      <button type="button" class="gallery-star${state.me.photo_url === u ? " is-main" : ""}" data-gallery-main="${i}" aria-label="${esc(t("galleryMain"))}">★</button>
       <button type="button" class="gallery-del" data-gallery-del="${i}" aria-label="Delete">✕</button>
     </span>`).join("") +
     (photos.length < 10
@@ -1774,6 +1794,9 @@ function renderGallery() {
       const next = myPhotos().filter((_, i) => i !== Number(el.dataset.galleryDel));
       await saveMyPhotos(next);
     }));
+  grid.querySelectorAll("[data-gallery-view]").forEach((el) =>
+    el.addEventListener("click", () =>
+      window.ML_PHOTO_VIEW && window.ML_PHOTO_VIEW(myPhotos(), Number(el.dataset.galleryView))));
   grid.querySelectorAll("[data-gallery-main]").forEach((el) =>
     el.addEventListener("click", async () => {
       const url = myPhotos()[Number(el.dataset.galleryMain)];
@@ -1792,8 +1815,12 @@ async function handleGalleryFiles(files) {
   if (room <= 0) { toast(t("galleryFull")); return; }
   const chosen = [...files].slice(0, room);
   const urls = [];
-  for (const file of chosen) {
+  for (let file of chosen) {
     if (!file.type.startsWith("image/")) continue;
+    if (window.ML_PHOTO_EDIT) {
+      file = await window.ML_PHOTO_EDIT(file, { aspect: 0.8 });
+      if (!file) continue;
+    }
     if (file.size > 5 * 1024 * 1024) { toast(t("photoTooLarge")); continue; }
     if (state.demo) {
       urls.push(await new Promise((res) => {
@@ -1970,6 +1997,10 @@ document.querySelectorAll("[data-profile-panel]").forEach((el) =>
 $("profileSheetBackdrop")?.addEventListener("click", closeProfileSheet);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeProfileSheet();
+});
+$("menuPhotosBtn")?.addEventListener("click", () => {
+  renderGallery();
+  $("profileGallerySection")?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 $("galleryFile").addEventListener("change", (e) => {
   handleGalleryFiles(e.target.files); e.target.value = "";
