@@ -1933,3 +1933,65 @@ body.sheet-locked{overflow:hidden}
   --bg-a:#ffffff;--bg-b:#f6f2fb;--bg-c:#f3edfa;
   --splash-a:#ffffff;--splash-b:#f6f2fb;--splash-c:#f3edfa;
 }
+
+/* ===== Compact chat list + row actions + distinctive send/call ===== */
+#chatList{display:flex;flex-direction:column;gap:7px}
+.chat-row{padding:8px 10px 8px 12px;border-radius:18px;gap:8px;align-items:center;
+  -webkit-touch-callout:none;user-select:none}
+.chat-row-person{gap:11px}
+.chat-avatar-wrap .avatar{width:48px;height:48px;font-size:1.05rem}
+.chat-row .row-name{font-size:1rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-row .row-sub{font-size:.86rem;line-height:1.35}
+.row-time{font-size:.74rem}
+.unread-dot{width:12px;height:12px}
+.unread-badge{min-width:19px;height:19px;font-size:.72rem}
+.chat-row-open{gap:3px;padding:2px 0}
+.chat-row-menu{flex:0 0 auto;width:34px;height:44px;border:none;background:none;cursor:pointer;
+  font-size:1.25rem;line-height:1;color:var(--muted);border-radius:12px;font-family:inherit;
+  transition:background .18s,color .18s,transform .12s}
+.chat-row-menu:hover{background:color-mix(in srgb,var(--primary-a) 10%,transparent);color:var(--primary-a)}
+.chat-row-menu:active{transform:scale(.9)}
+.chat-row.restricted{opacity:.72}
+.chat-row.restricted .row-sub{font-style:italic}
+.chat-section-label{margin:10px 4px 1px;font-size:.82rem;font-weight:800;letter-spacing:.02em;color:var(--muted)}
+.row-menu-actions{display:flex;flex-direction:column;gap:10px}
+.row-menu-actions .btn{width:100%}
+.btn-danger{background:linear-gradient(135deg,#e11d48,#be123c);color:#fff;border-color:transparent;
+  box-shadow:0 8px 18px -8px rgba(190,18,60,.65)}
+/* Send / attach / call: gradient, shadow, press animation, theme-aware */
+.send-bar{gap:8px}
+.send-btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;border:none;cursor:pointer;
+  font-family:inherit;font-weight:850;font-size:.98rem;color:#fff;padding:0 20px;height:50px;
+  border-radius:999px;background:linear-gradient(135deg,var(--primary-a),var(--primary-b));
+  box-shadow:0 10px 22px -8px var(--primary-a),inset 0 1px 0 rgba(255,255,255,.35);
+  transition:transform .13s,box-shadow .18s,filter .18s}
+.send-btn:hover{filter:brightness(1.06);box-shadow:0 14px 26px -8px var(--primary-a),inset 0 1px 0 rgba(255,255,255,.35)}
+.send-btn:active{transform:scale(.93)}
+.send-ico{font-size:1rem;transform:rotate(0deg);transition:transform .18s}
+.send-btn:hover .send-ico{transform:translateX(2px)}
+.attach-btn{flex:0 0 auto;width:50px;height:50px;display:inline-flex;align-items:center;justify-content:center;
+  border-radius:50%;cursor:pointer;font-size:1.5rem;font-weight:700;color:var(--primary-a);
+  background:color-mix(in srgb,var(--primary-a) 10%,var(--surface-solid));
+  border:1.5px solid color-mix(in srgb,var(--primary-a) 30%,transparent);
+  box-shadow:0 6px 14px -8px var(--primary-a);transition:transform .13s,background .18s}
+.attach-btn:hover{background:color-mix(in srgb,var(--primary-a) 18%,var(--surface-solid))}
+.attach-btn:active{transform:scale(.9) rotate(45deg)}
+#voiceCallBtn,#videoCallBtn{border-radius:50%!important;width:44px;height:44px;font-size:1.15rem;
+  background:color-mix(in srgb,var(--primary-a) 10%,var(--surface-solid))!important;
+  border:1.5px solid color-mix(in srgb,var(--primary-a) 28%,transparent)!important;
+  box-shadow:0 6px 14px -8px var(--primary-a);transition:transform .13s,background .18s}
+#voiceCallBtn:hover,#videoCallBtn:hover{background:color-mix(in srgb,var(--primary-a) 20%,var(--surface-solid))!important}
+#voiceCallBtn:active,#videoCallBtn:active{transform:scale(.9)}
+.send-bar input{height:50px}
+/* denser still: ~8-10 chats per phone screen */
+#chatList{gap:5px}
+.chat-row{padding:6px 8px 6px 10px;border-radius:16px}
+.chat-avatar-wrap .avatar{width:44px;height:44px}
+.chat-row .row-name{font-size:.97rem;line-height:1.3}
+.chat-row .row-sub{font-size:.83rem;line-height:1.3}
+/* compact headers so more chats fit */
+.topbar{padding:8px 14px;gap:8px}
+.tab-panel{padding:12px 12px 112px}
+.panel-head{margin-bottom:8px}
+.panel-head h2{font-size:1.25rem}
+#chatSearch{margin-bottom:9px;padding:11px 16px}

@@ -370,6 +370,7 @@ function demoData() {
   for (const c of state.conversations)
     c.memberRows = c.memberIds.map((id) => ({
       conversation_id: c.id, user_id: id, nickname: "",
+      hidden_at: null, restricted: false,
       last_read_at: id !== "me" ? new Date(now).toISOString() : null }));
   state.messages.c1[2].pinned = true;
   state.reactions = [{ message_id: "m2", user_id: "p1", reaction: "❤️" },
@@ -568,17 +569,75 @@ const likedMe = (id) => state.likes.some((l) => l.liker_id === id && l.liked_id 
 const isMatch = (id) => iLiked(id) && likedMe(id);
 const LOOKING_FOR = () => ({ friends: t("lfFriends"), partner: t("lfPartner"), both: t("lfBoth") });
 
+
+/* Chat-list actions: delete (hide for me), restrict, block. */
+const isHiddenChat = (c) => { const r = myMemberRow(c);
+  return !!(r?.hidden_at && (!c.lastAt || r.hidden_at >= c.lastAt)); };
+const isRestrictedChat = (c) => !!myMemberRow(c)?.restricted;
+async function updateMyMember(c, patch) {
+  const row = myMemberRow(c);
+  if (!state.demo) {
+    const { error } = await sb.from("conversation_members").update(patch)
+      .eq("conversation_id", c.id).eq("user_id", state.me.id);
+    if (error) { toast(error.message); return false; }
+  }
+  if (row) Object.assign(row, patch);
+  return true;
+}
+async function deleteChatAction(c) {
+  closeModal();
+  if (await updateMyMember(c, { hidden_at: new Date().toISOString() })) {
+    if (state.openChatId === c.id) closeChat();
+    renderChats(); toast(t("chatDeleted"));
+  }
+}
+async function restrictChatAction(c) {
+  const next = !isRestrictedChat(c);
+  closeModal();
+  if (await updateMyMember(c, { restricted: next })) {
+    renderChats(); toast(t(next ? "chatRestricted" : "chatUnrestricted"));
+  }
+}
+function openRowMenu(convId) {
+  const c = convById(convId); if (!c) return;
+  const other = c.is_group ? null
+    : personById(c.memberIds.find((id) => id !== state.me.id));
+  openModal(convTitle(c), `
+    <div class="row-menu-actions">
+      <button class="btn btn-big" id="rowRestrict">${isRestrictedChat(c)
+        ? esc(t("unrestrict")) : esc(t("restrict"))}</button>
+      ${other ? (isBlocked(other.id)
+        ? `<button class="btn btn-big" id="rowUnblock">${esc(t("unblock"))}</button>`
+        : `<button class="btn btn-big btn-danger" id="rowBlock">${esc(t("block"))}</button>`) : ""}
+      <button class="btn btn-big btn-danger" id="rowDelete">${esc(t("deleteChat"))}</button>
+    </div>`);
+  $("rowRestrict").addEventListener("click", () => restrictChatAction(c));
+  $("rowDelete").addEventListener("click", () => deleteChatAction(c));
+  if (other) {
+    $("rowBlock")?.addEventListener("click", () => blockAction(other.id));
+    $("rowUnblock")?.addEventListener("click", async () => {
+      closeModal();
+      if (state.demo) state.blocks = state.blocks.filter((b) => b.blocked_id !== other.id);
+      else {
+        const { error } = await sb.from("blocks").delete()
+          .eq("blocker_id", state.me.id).eq("blocked_id", other.id);
+        if (error) { toast(error.message); return; }
+        await loadAll();
+      }
+      render(); toast(t("unblockedToast", { name: displayName(other) }));
+    });
+  }
+}
 function renderChats() {
   const q = state.chatSearch.trim().toLowerCase();
-  const visible = state.conversations.filter((c) =>
+  const visible = state.conversations.filter((c) => !isHiddenChat(c) &&
     !c.memberIds.some((id) => id !== state.me.id && isBlocked(id)))
     .filter((c) => !q ||
       [convTitle(c), c.lastMessage || "",
        ...c.memberIds.filter((id) => id !== state.me.id)
          .map((id) => displayName(personById(id)))]
         .join(" ").toLowerCase().includes(q));
-  $("chatList").innerHTML = visible.length
-    ? visible.map((c) => {
+  const rowHtml = (list) => list.map((c) => {
         const other = c.is_group ? null
           : personById(c.memberIds.find((id) => id !== state.me.id));
         const avatar = c.is_group
@@ -587,18 +646,20 @@ function renderChats() {
         const personTap = other
           ? `data-profile-view="${other.id}" aria-label="${esc(t("viewProfile"))}: ${esc(displayName(other))}"`
           : `data-chat="${c.id}"`;
-        const unread = isUnread(c);
+        const restricted = isRestrictedChat(c);
+        const unread = !restricted && isUnread(c);
         const mine = c.lastSenderId === state.me.id;
         const seenTick = mine && c.lastAt && (c.memberRows || [])
           .some((m) => m.user_id !== state.me.id &&
             m.last_read_at && m.last_read_at >= c.lastAt);
         const hasPinned = (state.messages[c.id] || [])
           .some((m) => m.pinned && !m.unsent_at);
-        const preview = c.lastMessage
+        const preview = restricted ? "🔕 " + t("restrictedPreview")
+          : c.lastMessage
           ? (mine ? (seenTick ? "✓✓ " : "✓ ") : "") + c.lastMessage
           : convSub(c);
         return `
-      <div class="row chat-row${unread ? " unread" : ""}">
+      <div class="row chat-row${unread ? " unread" : ""}${restricted ? " restricted" : ""}" data-row="${c.id}">
         <button class="chat-row-person" ${personTap}>
           <span class="chat-avatar-wrap">${avatar}${unread ? '<span class="unread-dot"></span>' : ""}</span>
           <span class="row-main">
@@ -610,12 +671,37 @@ function renderChats() {
           <span class="row-time${unread ? " unread-time" : ""}">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
           ${unread ? '<span class="unread-badge">1</span>' : ""}
         </button>
+        <button class="chat-row-menu" data-row-menu="${c.id}"
+          aria-label="${esc(t("chatMenu"))}">⋮</button>
       </div>`;
-      }).join("")
+      }).join("");
+  const normal = visible.filter((c) => !isRestrictedChat(c));
+  const restrictedList = visible.filter((c) => isRestrictedChat(c));
+  $("chatList").innerHTML = visible.length
+    ? rowHtml(normal) + (restrictedList.length
+        ? `<div class="chat-section-label">🔕 ${esc(t("restrictedSection"))}</div>`
+          + rowHtml(restrictedList) : "")
     : `<div class="empty">${t("chatsEmpty")}</div>`;
   document.querySelectorAll("[data-chat]").forEach((el) =>
     el.addEventListener("click", () => openChat(el.dataset.chat)));
   bindProfileViewTaps($("chatList"));
+  document.querySelectorAll("[data-row-menu]").forEach((el) =>
+    el.addEventListener("click", (e) => {
+      e.stopPropagation(); openRowMenu(el.dataset.rowMenu); }));
+  // Long-press a row opens the same menu.
+  document.querySelectorAll("[data-row]").forEach((el) => {
+    let timer = null, fired = false;
+    el.addEventListener("pointerdown", () => {
+      fired = false;
+      timer = setTimeout(() => { fired = true; openRowMenu(el.dataset.row); }, 550);
+    });
+    for (const ev of ["pointerup", "pointerleave", "pointercancel"])
+      el.addEventListener(ev, () => clearTimeout(timer));
+    el.addEventListener("click", (e) => {
+      if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; }
+    }, true);
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+  });
 }
 
 function distanceKm(a, b) {

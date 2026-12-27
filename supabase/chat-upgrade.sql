@@ -129,3 +129,9 @@ alter table public.profiles add column if not exists photos jsonb not null defau
 alter table public.profiles drop constraint if exists profiles_photos_max10;
 alter table public.profiles add constraint profiles_photos_max10
   check (jsonb_typeof(photos) = 'array' and jsonb_array_length(photos) <= 10);
+
+-- Chat-list actions: delete-for-me (hidden_at; chat reappears when a newer
+-- message arrives) + restrict (muted section, no unread badge). Stored on
+-- my own member row; members_update_own policy above already covers updates.
+alter table public.conversation_members add column if not exists hidden_at timestamptz;
+alter table public.conversation_members add column if not exists restricted boolean not null default false;
