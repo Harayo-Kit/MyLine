@@ -33,6 +33,15 @@ Static site (no build step) + Supabase backend. Deployable on Vercel as-is.
     Google Cloud OAuth client) and the app URL added to Auth → URL
     Configuration redirect URLs, otherwise the button errors.
 - 18+ age gate on sign-up and profile (age validated 18–100)
+- Self-service name/photo: after login/signup, an account whose
+  display name is empty, phone-like or an email gets a required
+  "complete your profile" modal (name required, photo optional via the
+  same upload) that cannot be dismissed until a valid name is saved;
+  the Profile tab also shows a hint while the name is missing.
+- Tap-a-person profile view: tapping a person on a People card, chat
+  list row or chat header opens their profile — large photo, name, age,
+  gender, area, factory, looking-for, bio, Chat / Like / Friend buttons
+  (phone numbers are never shown there).
 - Profile: display name, factory/workplace, optional phone (prefilled from
   phone sign-up), area (province/district), optional location sharing
   (browser geolocation, stored rounded to ~2 decimals ≈ 1 km), gender,

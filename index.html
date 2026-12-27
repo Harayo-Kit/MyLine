@@ -142,6 +142,7 @@
         <button type="button" class="theme-swatch" data-theme-pick="green"><span class="theme-dot dot-green"></span><span data-i18n="themeGreen">အစိမ်း</span></button>
         <button type="button" class="theme-swatch" data-theme-pick="dark"><span class="theme-dot dot-dark"></span><span data-i18n="themeDark">အမှောင်</span></button>
       </div>
+      <p id="profileNameHint" class="name-hint hidden" data-i18n="profileNameHint">⚠ နာမည် မထည့်ရသေးပါ။ အမည်အကွက်မှာ ကိုယ့်နာမည်ထည့်ပြီး သိမ်းပါ — ဒါမှ သူငယ်ချင်းတွေက ရှာတွေ့မှာပါ။</p>
       <label><span data-i18n="nameLabel">အမည် · Name</span> <input type="text" id="profileName" required></label>
       <label><span data-i18n="factoryLabel">စက်ရုံ / အလုပ်နေရာ · Factory</span>
         <input type="text" id="profileFactory" data-i18n-ph="factoryPh" placeholder="ဥပမာ — ESTIVAL">
@@ -201,7 +202,10 @@
   <section id="chatView" class="chat-view hidden">
     <header class="chat-head">
       <button id="chatBack" class="btn btn-ghost btn-big-tap" data-i18n="back">‹ နောက်သို့</button>
-      <div><h2 id="chatTitle"></h2><p id="chatSub" class="meta"></p></div>
+      <button id="chatPersonBtn" type="button" class="chat-person">
+        <span id="chatAvatar"></span>
+        <span class="chat-person-text"><h2 id="chatTitle"></h2><p id="chatSub" class="meta"></p></span>
+      </button>
     </header>
     <div id="messageList" class="messages"></div>
     <form id="sendForm" class="send-bar">
@@ -226,6 +230,36 @@
     <div id="modalBody"></div>
     <button id="modalClose" class="btn" data-i18n="modalClose">ပိတ်ရန် · Close</button>
   </div>
+</div>
+
+<!-- Complete your profile (required when name is missing; cannot dismiss) -->
+<div id="completeProfileBackdrop" class="modal-backdrop complete-profile-backdrop hidden">
+  <form id="completeProfileForm" class="modal card" role="dialog" aria-modal="true" aria-labelledby="completeProfileTitle">
+    <img class="complete-logo" data-logo alt="MyLine logo" width="72" height="72">
+    <h3 id="completeProfileTitle" data-i18n="completeProfileTitle">ကိုယ့်နာမည် ထည့်ပါ</h3>
+    <p class="meta" data-i18n="completeProfileBody">သူငယ်ချင်းတွေက ကိုယ့်ကို နာမည်နဲ့ ရှာတွေ့အောင် နာမည်အမှန် ထည့်ပါ။ ဓာတ်ပုံက မထည့်လည်းရပါတယ်။</p>
+    <div class="lang-toggle complete-lang" role="group" aria-label="Language">
+      <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
+      <button type="button" data-lang="en" class="lang-btn">English</button>
+    </div>
+    <label><span data-i18n="nameLabel">အမည် · Name</span>
+      <input type="text" id="completeName" autocomplete="name" data-i18n-ph="namePh" placeholder="ဥပမာ — အောင်အောင်">
+    </label>
+    <div class="photo-upload">
+      <span class="photo-upload-label" data-i18n="completePhotoLabel">ဓာတ်ပုံ (မထည့်လည်းရ) · Photo (optional)</span>
+      <div class="photo-upload-row">
+        <img id="completePhotoPreview" class="avatar avatar-photo profile-photo-preview hidden" alt="">
+        <span id="completePhotoInitial" class="avatar profile-photo-preview">?</span>
+        <label class="btn btn-primary photo-pick-btn" for="completePhotoFile">
+          <span data-i18n="photoChoose">ပုံရွေးပြီး တင်ရန်</span>
+        </label>
+        <input type="file" id="completePhotoFile" accept="image/*" class="hidden">
+      </div>
+      <p class="meta" id="completePhotoMsg"></p>
+    </div>
+    <p id="completeProfileError" class="error"></p>
+    <button class="btn btn-primary btn-big" type="submit" id="completeProfileSave" data-i18n="completeProfileSave">သိမ်းပြီး စသုံးရန်</button>
+  </form>
 </div>
 
 <div id="toast" class="toast hidden"></div>

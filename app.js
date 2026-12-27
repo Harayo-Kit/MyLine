@@ -22,6 +22,7 @@ const state = {
   peopleFilter: "all", // all | nearby | friends
   tab: "chats",
   openChatId: null,
+  profileViewId: null, // person whose profile view modal is open
   realtimeChannel: null,
   pollTimer: null
 };
@@ -58,11 +59,18 @@ function looksLikePhone(name) {
   const s = String(name || "").trim();
   return /^\+?[\d\s\-()]+$/.test(s) && s.replace(/\D/g, "").length >= 7;
 }
-function displayName(person) {
-  const raw = String((person && typeof person === "object"
+function rawName(person) {
+  return String((person && typeof person === "object"
     ? person.display_name : person) || "").trim();
-  if (!raw || looksLikePhone(raw) || raw.includes("@")) return t("userFallback");
-  return raw;
+}
+/* A usable name: present, not a phone number, not an email. Accounts
+   without one must complete their profile before using the app. */
+function hasValidName(person) {
+  const raw = rawName(person);
+  return !!raw && !looksLikePhone(raw) && !raw.includes("@");
+}
+function displayName(person) {
+  return hasValidName(person) ? rawName(person) : t("userFallback");
 }
 const convById = (id) => state.conversations.find((c) => c.id === id);
 
@@ -299,19 +307,27 @@ function renderChats() {
         const avatar = other?.photo_url
           ? `<img class="avatar avatar-photo" src="${esc(other.photo_url)}" alt="">`
           : `<span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>`;
+        const personTap = other
+          ? `data-profile-view="${other.id}" aria-label="${esc(t("viewProfile"))}: ${esc(displayName(other))}"`
+          : `data-chat="${c.id}"`;
         return `
-      <button class="row" data-chat="${c.id}">
-        ${avatar}
-        <span class="row-main">
-          <span class="row-name">${esc(convTitle(c))}</span>
-          <span class="row-sub">${esc(c.lastMessage || convSub(c))}</span>
-        </span>
-        <span class="row-time">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
-      </button>`;
+      <div class="row">
+        <button class="chat-row-person" ${personTap}>
+          ${avatar}
+          <span class="row-main">
+            <span class="row-name">${esc(convTitle(c))}</span>
+            <span class="row-sub">${esc(c.lastMessage || convSub(c))}</span>
+          </span>
+        </button>
+        <button class="chat-row-open" data-chat="${c.id}" aria-label="${esc(t("chatBtn"))}">
+          <span class="row-time">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
+        </button>
+      </div>`;
       }).join("")
     : `<div class="empty">${t("chatsEmpty")}</div>`;
   document.querySelectorAll("[data-chat]").forEach((el) =>
     el.addEventListener("click", () => openChat(el.dataset.chat)));
+  bindProfileViewTaps($("chatList"));
 }
 
 function distanceKm(a, b) {
@@ -334,17 +350,27 @@ function friendshipWith(personId) {
 const incomingRequests = () => state.friendships.filter((f) =>
   f.addressee_id === state.me.id && f.status === "pending");
 
-function friendButtons(p) {
+function friendButtons(p, prefix = "friend") {
   const f = friendshipWith(p.id);
-  if (!f) return `<button class="btn btn-small" data-friend-add="${p.id}">${t("friendAdd")}</button>`;
+  if (!f) return `<button class="btn btn-small" data-${prefix}-add="${p.id}">${t("friendAdd")}</button>`;
   if (f.status === "accepted")
     return `<span class="friend-tag">${t("friendTag")}</span>
-            <button class="btn btn-small btn-ghost" data-friend-remove="${p.id}">${t("friendRemove")}</button>`;
+            <button class="btn btn-small btn-ghost" data-${prefix}-remove="${p.id}">${t("friendRemove")}</button>`;
   if (f.requester_id === state.me.id)
     return `<span class="friend-tag pending">${t("friendPending")}</span>
-            <button class="btn btn-small btn-ghost" data-friend-remove="${p.id}">${t("friendCancel")}</button>`;
-  return `<button class="btn btn-small btn-primary" data-friend-accept="${p.id}">${t("friendAccept")}</button>
-          <button class="btn btn-small btn-ghost" data-friend-remove="${p.id}">${t("friendDecline")}</button>`;
+            <button class="btn btn-small btn-ghost" data-${prefix}-remove="${p.id}">${t("friendCancel")}</button>`;
+  return `<button class="btn btn-small btn-primary" data-${prefix}-accept="${p.id}">${t("friendAccept")}</button>
+          <button class="btn btn-small btn-ghost" data-${prefix}-remove="${p.id}">${t("friendDecline")}</button>`;
+}
+function likeButton(p, attr = "data-like") {
+  if (isMatch(p.id)) return `<span class="friend-tag match-tag">${t("matchTag")}</span>`;
+  return iLiked(p.id)
+    ? `<button class="btn btn-small like-btn liked" ${attr}="${p.id}">${t("liked")}</button>`
+    : `<button class="btn btn-small like-btn" ${attr}="${p.id}">${t("like")}</button>`;
+}
+function bindProfileViewTaps(root) {
+  root.querySelectorAll("[data-profile-view]").forEach((el) =>
+    el.addEventListener("click", () => openPersonProfile(el.dataset.profileView)));
 }
 
 function personCard(p) {
@@ -355,18 +381,19 @@ function personCard(p) {
   const avatar = p.photo_url
     ? `<img class="avatar avatar-photo" src="${esc(p.photo_url)}" alt="">`
     : `<span class="avatar">${esc(initial(displayName(p)))}</span>`;
-  const likeBtn = isMatch(p.id)
-    ? `<span class="friend-tag match-tag">${t("matchTag")}</span>`
-    : iLiked(p.id)
-    ? `<button class="btn btn-small like-btn liked" data-like="${p.id}">${t("liked")}</button>`
-    : `<button class="btn btn-small like-btn" data-like="${p.id}">${t("like")}</button>`;
+  const likeBtn = likeButton(p);
   return `<div class="row person-row">
-    ${avatar}
     <span class="row-main">
-      <span class="row-name">${esc(displayName(p))}</span>
-      <span class="row-sub">${esc(sub)}</span>
-      ${p.looking_for ? `<span class="looking-for">${esc(LOOKING_FOR()[p.looking_for] || "")}</span>` : ""}
-      ${p.bio ? `<span class="person-bio">${esc(p.bio)}</span>` : ""}
+      <button class="person-tap" data-profile-view="${p.id}"
+        aria-label="${esc(t("viewProfile"))}: ${esc(displayName(p))}">
+        ${avatar}
+        <span class="row-main">
+          <span class="row-name">${esc(displayName(p))}</span>
+          <span class="row-sub">${esc(sub)}</span>
+          ${p.looking_for ? `<span class="looking-for">${esc(LOOKING_FOR()[p.looking_for] || "")}</span>` : ""}
+          ${p.bio ? `<span class="person-bio">${esc(p.bio)}</span>` : ""}
+        </span>
+      </button>
       <span class="person-actions">
         <button class="btn btn-small btn-primary" data-person="${p.id}">${t("chatBtn")}</button>
         ${likeBtn}
@@ -386,12 +413,12 @@ async function likeAction(personId) {
     if (state.demo) {
       state.likes = state.likes.filter((l) =>
         !(l.liker_id === state.me.id && l.liked_id === personId));
-      renderPeople(); return;
+      renderPeople(); refreshProfileView(); return;
     }
     const { error } = await sb.from("likes").delete()
       .eq("liker_id", state.me.id).eq("liked_id", personId);
     if (error) { toast(error.message); return; }
-    await loadAll(); renderPeople(); return;
+    await loadAll(); renderPeople(); refreshProfileView(); return;
   }
   if (state.demo) {
     state.likes.push({ liker_id: state.me.id, liked_id: personId,
@@ -413,11 +440,12 @@ async function likeAction(personId) {
     $("matchChat").addEventListener("click", () => {
       closeModal(); startDirectChat(personId);
     });
-  } else toast(t("likeSent"));
+  } else { toast(t("likeSent")); refreshProfileView(); }
 }
 
 async function blockAction(personId) {
   const person = personById(personId);
+  closeModal();
   if (state.demo) {
     state.blocks.push({ blocker_id: state.me.id, blocked_id: personId });
     render(); toast(t("blockedToast", { name: displayName(person) }) + " (Demo)"); return;
@@ -487,6 +515,7 @@ function renderPeople() {
         : state.peopleFilter === "nearby"
         ? t("nearbyEmpty")
         : t("peopleEmpty")}</div>`);
+  bindProfileViewTaps($("peopleList"));
   document.querySelectorAll("[data-person]").forEach((el) =>
     el.addEventListener("click", () => startDirectChat(el.dataset.person)));
   document.querySelectorAll("[data-friend-add]").forEach((el) =>
@@ -512,7 +541,7 @@ async function friendAction(action, personId) {
     else if (action === "accept" && f) f.status = "accepted";
     else if (action === "remove" && f)
       state.friendships = state.friendships.filter((x) => x !== f);
-    renderPeople();
+    renderPeople(); refreshProfileView();
     toast((action === "add" ? t("friendReqSent")
       : action === "accept" ? t("friendNow") : t("removed")) + " (Demo)");
     return;
@@ -528,7 +557,7 @@ async function friendAction(action, personId) {
     ({ error } = await sb.from("friendships").delete()
       .eq("requester_id", f.requester_id).eq("addressee_id", f.addressee_id));
   if (error) { toast(error.message); return; }
-  await loadAll(); renderPeople();
+  await loadAll(); renderPeople(); refreshProfileView();
   toast(action === "add" ? t("friendReqSent")
     : action === "accept" ? t("friendNow") : t("removed"));
 }
@@ -613,10 +642,9 @@ function openJobForm() {
 
 function renderProfile() {
   if (!state.me) return;
+  $("profileNameHint").classList.toggle("hidden", hasValidName(state.me));
   if (document.activeElement?.closest("#profileForm")) return;
-  $("profileName").value = looksLikePhone(state.me.display_name) ||
-    String(state.me.display_name || "").includes("@")
-    ? "" : (state.me.display_name || "");
+  $("profileName").value = hasValidName(state.me) ? state.me.display_name : "";
   $("profileFactory").value = state.me.factory || "";
   $("profilePhone").value = state.me.phone || "";
   $("profileArea").value = state.me.area || "";
@@ -635,18 +663,22 @@ function renderProfile() {
 }
 
 /* ---------------- Profile photo upload ---------------- */
-function updateProfilePhotoPreview(url) {
-  const img = $("profilePhotoPreview"), init = $("profilePhotoInitial");
+function updatePhotoPreview(url, imgId, initId) {
+  const img = $(imgId), init = $(initId);
   if (!img || !init) return;
   if (url) { img.src = url; img.classList.remove("hidden"); init.classList.add("hidden"); }
   else {
     img.removeAttribute("src"); img.classList.add("hidden");
     init.classList.remove("hidden");
-    init.textContent = initial(displayName(state.me));
+    init.textContent = hasValidName(state.me) ? initial(state.me.display_name) : "?";
   }
 }
-async function handlePhotoFile(file) {
-  const msg = $("profilePhotoMsg");
+function updateProfilePhotoPreview(url) {
+  updatePhotoPreview(url, "profilePhotoPreview", "profilePhotoInitial");
+  updatePhotoPreview(url, "completePhotoPreview", "completePhotoInitial");
+}
+async function handlePhotoFile(file, msgId = "profilePhotoMsg") {
+  const msg = $(msgId);
   if (!file) return;
   if (!file.type.startsWith("image/")) { msg.textContent = t("photoNotImage"); return; }
   if (file.size > 5 * 1024 * 1024) { msg.textContent = t("photoTooLarge"); return; }
@@ -690,6 +722,16 @@ function renderMessages() {
   const c = convById(state.openChatId); if (!c) return;
   $("chatTitle").textContent = convTitle(c);
   $("chatSub").textContent = convSub(c);
+  const other = c.is_group ? null
+    : personById(c.memberIds.find((id) => id !== state.me.id));
+  $("chatAvatar").innerHTML = other?.photo_url
+    ? `<img class="avatar avatar-photo" src="${esc(other.photo_url)}" alt="">`
+    : `<span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>`;
+  const personBtn = $("chatPersonBtn");
+  personBtn.disabled = !other;
+  personBtn.dataset.profileView = other ? other.id : "";
+  personBtn.setAttribute("aria-label", other
+    ? t("viewProfile") + ": " + displayName(other) : convTitle(c));
   const msgs = state.messages[c.id] || [];
   $("messageList").innerHTML = msgs.length ? msgs.map((m) => {
     const mine = m.sender_id === state.me.id;
@@ -786,11 +828,75 @@ async function sendMessage(body) {
 
 /* ---------------- Modal helpers ---------------- */
 function openModal(title, bodyHtml) {
+  state.profileViewId = null;
   $("modalTitle").textContent = title;
   $("modalBody").innerHTML = bodyHtml;
   $("modalBackdrop").classList.remove("hidden");
 }
-function closeModal() { $("modalBackdrop").classList.add("hidden"); }
+function closeModal() {
+  state.profileViewId = null;
+  $("modalBackdrop").classList.add("hidden");
+}
+
+/* Tap-a-person profile view: large photo, details, Chat / Like / Friend.
+   Phone numbers are never shown here (displayName also hides phone-like
+   names). Buttons use profile-* data attrs so renderPeople()'s document
+   bindings never double-bind them. */
+function openPersonProfile(personId) {
+  const p = personById(personId);
+  if (!p || p.id === state.me.id) return;
+  const gender = p.gender === "female" ? t("filterFemale")
+    : p.gender === "male" ? t("filterMale") : "";
+  const rows = [
+    [t("detailAge"), p.age ? t("yearsOld", { n: p.age }) : ""],
+    [t("detailGender"), gender],
+    [t("detailArea"), p.area || ""],
+    [t("detailFactory"), p.factory || ""],
+    [t("detailLookingFor"), p.looking_for ? (LOOKING_FOR()[p.looking_for] || "") : ""],
+    [t("detailBio"), p.bio || ""]
+  ].filter(([, v]) => v);
+  const photo = p.photo_url
+    ? `<img class="profile-view-photo" src="${esc(p.photo_url)}" alt="">`
+    : `<span class="avatar profile-view-initial">${esc(initial(displayName(p)))}</span>`;
+  openModal(t("viewProfile"), `
+    ${photo}
+    <h3 class="profile-view-name">${esc(displayName(p))}</h3>
+    ${rows.length ? `<div class="profile-details">${rows.map(([label, v]) => `
+      <div class="profile-detail">
+        <span class="profile-detail-label">${esc(label)}</span>
+        <span class="profile-detail-value">${esc(v)}</span>
+      </div>`).join("")}</div>` : ""}
+    <div class="profile-view-actions">
+      <button class="btn btn-primary btn-chat" data-profile-chat="${p.id}">${t("chatBtn")}</button>
+      ${likeButton(p, "data-profile-like")}
+      ${friendButtons(p, "profile-friend")}
+    </div>
+    <div class="person-actions safety-actions">
+      <button class="btn btn-small btn-ghost" data-profile-block="${p.id}">${t("block")}</button>
+      <button class="btn btn-small btn-ghost" data-profile-report="${p.id}">${t("report")}</button>
+    </div>`);
+  state.profileViewId = p.id;
+  const body = $("modalBody");
+  body.querySelector("[data-profile-chat]").addEventListener("click", () => {
+    closeModal(); startDirectChat(p.id);
+  });
+  body.querySelector("[data-profile-like]")?.addEventListener("click",
+    () => likeAction(p.id));
+  body.querySelector("[data-profile-friend-add]")?.addEventListener("click",
+    () => friendAction("add", p.id));
+  body.querySelector("[data-profile-friend-accept]")?.addEventListener("click",
+    () => friendAction("accept", p.id));
+  body.querySelector("[data-profile-friend-remove]")?.addEventListener("click",
+    () => friendAction("remove", p.id));
+  body.querySelector("[data-profile-block]").addEventListener("click",
+    () => blockAction(p.id));
+  body.querySelector("[data-profile-report]").addEventListener("click",
+    () => reportAction(p.id));
+}
+/* Re-render the open profile view after Like/Friend changes its buttons. */
+function refreshProfileView() {
+  if (state.profileViewId) openPersonProfile(state.profileViewId);
+}
 $("modalClose").addEventListener("click", closeModal);
 $("modalBackdrop").addEventListener("click", (e) => {
   if (e.target === $("modalBackdrop")) closeModal();
@@ -934,7 +1040,8 @@ $("authForm").addEventListener("submit", async (e) => {
 
 $("logoutBtn").addEventListener("click", async () => {
   if (!state.demo) await sb.auth.signOut();
-  closeChat(); stopPolling();
+  closeChat(); closeModal(); stopPolling();
+  $("completeProfileBackdrop").classList.add("hidden");
   if (state.realtimeChannel) { sb.removeChannel(state.realtimeChannel); state.realtimeChannel = null; }
   $("appView").classList.add("hidden");
   $("authView").classList.remove("hidden");
@@ -949,6 +1056,10 @@ document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
 $("newJobBtn").addEventListener("click", openJobForm);
 $("newGroupBtn").addEventListener("click", openGroupForm);
 $("chatBack").addEventListener("click", closeChat);
+$("chatPersonBtn").addEventListener("click", (e) => {
+  const id = e.currentTarget.dataset.profileView;
+  if (id) openPersonProfile(id);
+});
 $("sendForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("messageInput");
@@ -1012,6 +1123,53 @@ $("profileForm").addEventListener("submit", async (e) => {
   $("profileMsg").textContent = t("saved"); render();
 });
 
+/* ---------------- Complete your profile (required name) ----------------
+   Self-service for Play Store users: after login/signup, an account with
+   no usable name (empty / phone-like / email) must add one here before
+   using the app. The modal has no close button and backdrop taps do
+   nothing; only saving a valid name dismisses it. Photo is optional and
+   reuses the profile upload (which saves photo_url immediately). */
+function maybeShowCompleteProfile() {
+  if (!state.me || hasValidName(state.me)) return;
+  $("completeName").value = "";
+  $("completeProfileError").textContent = "";
+  $("completePhotoMsg").textContent = "";
+  updatePhotoPreview(state.me.photo_url || "",
+    "completePhotoPreview", "completePhotoInitial");
+  $("completeProfileBackdrop").classList.remove("hidden");
+  setTimeout(() => $("completeName").focus(), 60);
+}
+$("completePhotoFile").addEventListener("change", (e) => {
+  handlePhotoFile(e.target.files[0], "completePhotoMsg");
+  e.target.value = ""; // allow picking the same file again
+});
+$("completeProfileForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("completeName").value.trim();
+  const err = $("completeProfileError");
+  if (!name) { err.textContent = t("nameRequired"); $("completeName").focus(); return; }
+  if (looksLikePhone(name) || name.includes("@")) {
+    err.textContent = t("nameNotPhone"); $("completeName").focus(); return;
+  }
+  const btn = $("completeProfileSave");
+  btn.disabled = true;
+  try {
+    if (!state.demo) {
+      const { error } = await sb.from("profiles")
+        .update({ display_name: name }).eq("id", state.me.id);
+      if (error) throw error;
+    }
+    state.me.display_name = name;
+    $("completeProfileBackdrop").classList.add("hidden");
+    render();
+    toast(t("saved") + (state.demo ? " (Demo)" : ""));
+  } catch (ex) {
+    err.textContent = ex.message || String(ex);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 async function enterApp() {
   $("authView").classList.add("hidden");
   $("loading").classList.remove("hidden");
@@ -1024,6 +1182,7 @@ async function enterApp() {
   subscribeRealtime();
   startPolling();
   render();
+  maybeShowCompleteProfile();
 }
 
 async function init() {
@@ -1062,6 +1221,7 @@ function applyLanguage() {
   if (state.me && !$("appView").classList.contains("hidden")) {
     render();
     if (state.openChatId) renderMessages();
+    refreshProfileView();
   }
 }
 document.querySelectorAll("[data-lang]").forEach((el) =>

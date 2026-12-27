@@ -389,3 +389,37 @@ input:focus,textarea:focus,select:focus{outline-color:var(--blue);border-color:v
 input[type=url]{display:block;width:100%;margin-top:6px;padding:14px 16px;font-size:1.05rem;
   font-family:inherit;border:1.5px solid var(--input-border);border-radius:14px;
   background:var(--input-bg);color:var(--ink)}
+
+/* Complete-your-profile (required name) + profile name hint */
+.complete-profile-backdrop{z-index:95}
+.complete-logo{width:72px;height:72px;border-radius:20px;display:block;margin:0 auto 10px}
+#completeProfileForm h3{text-align:center}
+#completeProfileForm .meta{text-align:center}
+.complete-lang{display:flex;width:fit-content;margin:12px auto 2px}
+.name-hint{background:var(--pending-bg);color:var(--pending-ink);font-weight:700;
+  border-radius:14px;padding:12px 14px;margin:14px 0 2px;line-height:1.7}
+
+/* Tap-a-person profile view */
+.person-tap{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;
+  background:none;border:none;padding:0;cursor:pointer;font-family:inherit;
+  font-size:1rem;color:var(--ink);min-height:54px}
+.chat-row-person{display:flex;gap:14px;align-items:center;flex:1;min-width:0;text-align:left;
+  background:none;border:none;padding:0;cursor:pointer;font-family:inherit;
+  font-size:1rem;color:var(--ink);min-height:54px}
+.chat-row-open{flex:0 0 auto;background:none;border:none;cursor:pointer;font-family:inherit;
+  padding:8px 2px;min-height:54px;display:flex;align-items:center}
+.chat-person{display:flex;gap:10px;align-items:center;flex:1;min-width:0;text-align:left;
+  background:none;border:none;padding:4px 2px;cursor:pointer;font-family:inherit;color:var(--ink)}
+.chat-person:disabled{cursor:default}
+.chat-person .avatar{width:44px;height:44px;font-size:1.1rem}
+.chat-person-text{min-width:0}
+.profile-view-photo{width:100%;max-height:340px;object-fit:cover;border-radius:18px;display:block}
+.profile-view-initial{width:140px;height:140px;font-size:3.4rem;margin:6px auto}
+.profile-view-name{text-align:center;font-size:1.35rem;margin:12px 0 2px}
+.profile-details{margin:14px 0 4px;display:flex;flex-direction:column}
+.profile-detail{display:flex;gap:14px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.profile-detail:last-child{border-bottom:none}
+.profile-detail-label{flex:0 0 38%;font-weight:800;color:var(--navy)}
+.profile-detail-value{flex:1;min-width:0;line-height:1.7;white-space:pre-wrap;word-wrap:break-word}
+.profile-view-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.profile-view-actions .btn-chat{flex:1}
