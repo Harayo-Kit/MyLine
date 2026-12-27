@@ -1497,7 +1497,7 @@ async function init() {
 }
 
 /* Themes: pink/blue/green/dark + movie styles superhero/kpop/hollywood/bollywood/wuxia */
-const THEMES = ["pink", "blue", "green", "dark", "superhero", "kpop", "hollywood", "bollywood", "wuxia"];
+const THEMES = ["pink", "blue", "green", "dark", "superhero", "kpop", "hollywood", "bollywood", "wuxia", "spring", "summer", "autumn", "winter", "forest", "ocean", "mountain", "theater", "galaxy", "bigcity", "skyscraper"];
 let currentTheme = document.documentElement.dataset.theme;
 if (!THEMES.includes(currentTheme)) currentTheme = "pink";
 function setTheme(theme) {
