@@ -2922,3 +2922,69 @@ body,.splash,.chat-view{
 /* Own profile: photo tap = viewer, menu below photos */
 .profile-hero-photo{border:0;padding:0;background:none;cursor:pointer}
 .profile-menu{margin-top:14px}
+
+/* People: Discover (Tinder-style swipe) / List mode toggle */
+.people-mode{display:flex;gap:6px;margin:0 0 12px;padding:5px;border-radius:999px;
+  background:var(--surface-soft,rgba(255,255,255,.92));
+  border:1px solid var(--line);box-shadow:0 4px 16px rgba(109,7,26,.08)}
+.people-mode-btn{flex:1;appearance:none;border:0;background:transparent;cursor:pointer;
+  font-family:inherit;font-weight:800;font-size:.95rem;color:var(--muted);
+  padding:10px 12px;border-radius:999px;min-height:44px;transition:all .2s ease}
+.people-mode-btn.active{color:#fff;
+  background:linear-gradient(135deg,var(--primary-a,#a4133c),var(--primary-b,#e11d63));
+  box-shadow:0 6px 16px rgba(164,19,60,.35)}
+.swipe-hint{text-align:center;color:var(--muted);font-size:.82rem;margin:2px 8px 10px;line-height:1.6}
+.swipe-stack{position:relative;height:min(46vh,460px);min-height:330px;max-width:440px;margin:0 auto}
+.swipe-card{position:absolute;inset:0;border-radius:28px;overflow:hidden;cursor:grab;
+  background:linear-gradient(160deg,#6d071a,#a4133c 55%,#e11d63);
+  box-shadow:0 22px 48px rgba(109,7,26,.35);touch-action:pan-y;user-select:none;
+  -webkit-user-select:none;-webkit-touch-callout:none;
+  transform:translateY(calc(var(--depth) * 12px)) scale(calc(1 - var(--depth) * .045));
+  transition:transform .28s ease;z-index:calc(10 - var(--depth))}
+.swipe-card.swipe-dragging{transition:none;cursor:grabbing}
+.swipe-card.swipe-fly{transition:transform .26s ease-in}
+.swipe-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.swipe-img.preset{object-fit:contain;padding:36px 36px 120px;box-sizing:border-box}
+.swipe-initial{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:7rem;font-weight:800;color:rgba(255,255,255,.9);padding-bottom:90px}
+.swipe-shade{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(180deg,rgba(30,2,12,.18) 0%,transparent 32%,transparent 52%,rgba(30,2,12,.82) 100%)}
+.swipe-stamp{position:absolute;top:22px;z-index:3;opacity:0;pointer-events:none;
+  font-weight:900;font-size:1.15rem;letter-spacing:.04em;padding:6px 16px;border-radius:12px;
+  border:3px solid currentColor;background:rgba(255,255,255,.14);backdrop-filter:blur(2px)}
+.swipe-stamp-like{left:20px;color:#ff8fab;transform:rotate(-12deg)}
+.swipe-stamp-pass{right:20px;color:#e2e8f0;transform:rotate(12deg)}
+.swipe-liked-you{position:absolute;top:18px;left:50%;transform:translateX(-50%);z-index:3;
+  background:linear-gradient(135deg,#a4133c,#e11d63);color:#fff;font-weight:800;
+  font-size:.8rem;padding:6px 14px;border-radius:999px;white-space:nowrap;
+  box-shadow:0 8px 20px rgba(164,19,60,.45)}
+.swipe-info{position:absolute;left:22px;right:22px;bottom:20px;z-index:2;color:#fff;pointer-events:none}
+.swipe-name{color:#fff;font-size:1.9rem;line-height:1.35;margin:0;text-shadow:0 2px 14px rgba(0,0,0,.45)}
+.swipe-age{font-weight:600;font-size:1.35rem;opacity:.92}
+.swipe-username{margin:0;font-size:.9rem;opacity:.88;font-weight:700}
+.swipe-meta{margin:3px 0 0;font-size:.95rem;opacity:.95}
+.swipe-looking{display:inline-block;margin-top:8px;background:rgba(255,255,255,.2);
+  border:1px solid rgba(255,255,255,.45);padding:3px 12px;border-radius:999px;
+  font-size:.82rem;font-weight:800}
+.swipe-bio{margin:8px 0 0;font-size:.95rem;line-height:1.65;opacity:.96;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.swipe-actions{display:flex;justify-content:center;align-items:center;gap:16px;margin:16px 0 4px}
+.swipe-btn{appearance:none;cursor:pointer;border-radius:50%;font-family:inherit;
+  display:flex;align-items:center;justify-content:center;transition:transform .15s ease,box-shadow .15s ease;
+  background:var(--surface-solid,#fff);border:1px solid var(--line);
+  box-shadow:0 10px 24px rgba(109,7,26,.18)}
+.swipe-btn:active{transform:scale(.92)}
+.swipe-btn-pass{width:64px;height:64px;font-size:1.7rem;font-weight:800;color:#e11d48}
+.swipe-btn-like{width:76px;height:76px;font-size:2.1rem;color:#fff;border:0;
+  background:linear-gradient(135deg,#a4133c,#e11d63 60%,#ff4d6d);
+  box-shadow:0 14px 32px rgba(225,29,99,.45)}
+.swipe-btn-undo,.swipe-btn-chat{width:50px;height:50px;font-size:1.15rem;color:var(--muted)}
+.swipe-btn-undo:disabled{opacity:.35;cursor:default}
+.swipe-count{text-align:center;color:var(--muted);font-size:.85rem;margin:8px 0 0}
+.swipe-empty{text-align:center;padding:48px 22px;border-radius:28px;max-width:440px;margin:0 auto;
+  background:var(--card);border:1px solid var(--line);color:var(--muted);line-height:1.9}
+.swipe-empty-heart{font-size:3.2rem;color:#e11d63;line-height:1.2}
+.swipe-empty .btn{margin-top:14px}
+@media (max-width:420px){.swipe-stack{height:min(46vh,420px);min-height:330px}
+  .swipe-name{font-size:1.65rem}}
+@media (prefers-reduced-motion:reduce){.swipe-card{transition:none}}

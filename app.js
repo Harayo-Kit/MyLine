@@ -23,6 +23,9 @@ const state = {
   photoReactions: [],  // {owner_id,photo_url,reactor_id,reaction}
   reactionFor: null,   // message id with open reaction picker
   peopleFilter: "all", // all | nearby | friends | likedMe
+  peopleMode: "discover", // discover (Tinder-style swipe) | list
+  swipePasses: null,   // Set of passed person ids (loaded per account)
+  swipeBusy: false,
   tab: "chats",
   openChatId: null,
   profileViewId: null, // person whose profile view modal is open
@@ -314,15 +317,15 @@ function demoData() {
                area: "Rayong", lat: 12.68, lng: 101.28, share_location: true,
                gender: "male", age: 29, bio: "မင်္ဂလာပါ (Demo)", looking_for: "both", photo_url: "" };
   state.people = [
-    { id: "p1", display_name: "အောင်အောင်", factory: "ESTIVAL", phone: "", role: "user",
+    { id: "p1", username: "aungaung", display_name: "အောင်အောင်", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: 12.70, lng: 101.30, share_location: true, gender:"male",age:27,bio:"ESTIVAL မှာ လုပ်တယ်၊ ဘောလုံးကန်ရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
-    { id: "p2", display_name: "မေမေ", factory: "HAIER", phone: "", role: "user",
+    { id: "p2", username: "maymay", display_name: "မေမေ", factory: "HAIER", phone: "", role: "user",
       area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",languages:["my","th"],looking_for:"partner",photo_url:PRESET_AVATARS[16] },
-    { id: "p3", display_name: "ကိုကို", factory: "ESTIVAL", phone: "", role: "user",
+    { id: "p3", username: "koko", display_name: "ကိုကို", factory: "ESTIVAL", phone: "", role: "user",
       area: "Rayong", lat: null, lng: null, share_location: false, gender:"male",age:30,bio:"အလုပ်ကြိုးစားတယ်၊ သူငယ်ချင်းအသစ် လိုချင်တယ်",looking_for:"friends",photo_url:"" },
-    { id: "p4", display_name: "သီတာ", factory: "Richmat", phone: "", role: "user",
+    { id: "p4", username: "thida", display_name: "သီတာ", factory: "Richmat", phone: "", role: "user",
       area: "Chonburi", lat: 13.36, lng: 100.98, share_location: true, gender:"female",age:25,bio:"Chonburi မှာ နေတယ်၊ ခရီးသွားရတာ ကြိုက်တယ်",looking_for:"both",photo_url:PRESET_AVATARS[25] },
-    { id: "p5", display_name: "ဇော်ဇော်", factory: "TMA (519)", phone: "", role: "user",
+    { id: "p5", username: "zawzaw", display_name: "ဇော်ဇော်", factory: "TMA (519)", phone: "", role: "user",
       area: "Bangkok", lat: 13.76, lng: 100.50, share_location: true, gender:"male",age:28,bio:"Bangkok မှာ နေတယ်၊ ဟင်းချက်ရတာ ကြိုက်တယ်",looking_for:"friends",photo_url:"" }
   ];
   state.friendships = [
@@ -846,7 +849,7 @@ function personCard(p, likedAt = null) {
   </div>`;
 }
 
-async function likeAction(personId) {
+async function likeAction(personId, opts = {}) {
   const person = personById(personId);
   if (iLiked(personId)) { // tap again = unlike
     if (state.demo) {
@@ -871,7 +874,7 @@ async function likeAction(personId) {
   renderPeople();
   if (state.knownMatches) state.knownMatches.add(personId);
   if (isMatch(personId)) showMatch(personId);
-  else { toast(t("likeSent")); refreshProfileView(); }
+  else { if (!opts.silent) toast(t("likeSent")); refreshProfileView(); }
 }
 
 async function blockAction(personId) {
@@ -907,8 +910,194 @@ function reportAction(personId) {
   });
 }
 
+
+/* People search: name / factory / area / @username / ID.
+   Phone numbers and emails are NEVER matched (privacy). A query that
+   looks like a phone number matches nobody. Multi-word queries must
+   match every word (e.g. "maymay rayong", "@maymay", "ESTIVAL"). */
+function personMatchesSearch(p, qRaw) {
+  const q = String(qRaw || "").trim().toLowerCase();
+  if (!q) return true;
+  const username = String(p.username || "").replace(/^@/, "").toLowerCase();
+  const fields = [displayName(p), p.factory, p.area,
+    username, username ? "@" + username : "", p.id]
+    .filter(Boolean).join(" ").toLowerCase();
+  return q.split(/\s+/).every((tok) => {
+    if (/^\+?[\d\-()]+$/.test(tok) && tok.replace(/\D/g, "").length >= 7)
+      return false; // phone-like: never search by phone
+    return fields.includes(tok.replace(/^@/, ""));
+  });
+}
+
+/* ---------------- Tinder-style Discover swipe deck ----------------
+   Everyone (not blocked/banned) is shown, one big card at a time:
+   swipe/button right = like, left = pass. People already liked are
+   not shown again; passes are remembered on this device per account
+   and can be reset. People who liked me come first (match chance),
+   then nearby, then everyone else. */
+function swipePassSet() {
+  if (!state.swipePasses) {
+    state.swipePasses = new Set();
+    try {
+      const raw = localStorage.getItem("myline-passes-" + (state.me?.id || ""));
+      if (raw) state.swipePasses = new Set(JSON.parse(raw));
+    } catch (e) { /* ignore */ }
+  }
+  return state.swipePasses;
+}
+function saveSwipePasses() {
+  try {
+    localStorage.setItem("myline-passes-" + (state.me?.id || ""),
+      JSON.stringify([...swipePassSet()]));
+  } catch (e) { /* ignore */ }
+}
+function swipeDeckPeople() {
+  const passes = swipePassSet();
+  return state.people
+    .filter((p) => p.id !== "ai-helper" && !isBlocked(p.id) && !p.banned &&
+      !iLiked(p.id) && !passes.has(p.id))
+    .map((p) => ({ p, liked: likedMe(p.id) ? 0 : 1,
+      same: sameArea(state.me, p) ? 0 : 1,
+      km: distanceKm(state.me, p) ?? 1e9 }))
+    .sort((a, b) => a.liked - b.liked || a.same - b.same || a.km - b.km)
+    .map((x) => x.p);
+}
+function swipeCardHtml(p, depth) {
+  const photos = Array.isArray(p.photos) ? p.photos.filter(Boolean) : [];
+  const heroUrl = photos[0] || p.photo_url || "";
+  const hero = heroUrl
+    ? `<img class="swipe-img${isPresetAvatar(heroUrl) ? " preset" : ""}" src="${esc(heroUrl)}" alt="" draggable="false">`
+    : `<span class="swipe-initial">${esc(initial(displayName(p)))}</span>`;
+  const km = distanceKm(state.me, p);
+  const meta = [p.area, p.factory,
+    km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
+    .filter(Boolean).join(" · ");
+  const looking = p.looking_for && LOOKING_FOR()[p.looking_for]
+    ? `<span class="swipe-looking">💗 ${esc(LOOKING_FOR()[p.looking_for])}</span>` : "";
+  return `<article class="swipe-card${depth === 0 ? " swipe-top" : ""}"
+      data-swipe-card="${p.id}" style="--depth:${depth}" aria-hidden="${depth > 0}">
+    ${hero}
+    <div class="swipe-shade"></div>
+    ${depth === 0 ? `<span class="swipe-stamp swipe-stamp-like">♥ ${esc(t("swipeLike"))}</span>
+    <span class="swipe-stamp swipe-stamp-pass">✕ ${esc(t("swipePass"))}</span>` : ""}
+    ${likedMe(p.id) ? `<span class="swipe-liked-you">♥ ${esc(t("likedYou"))}</span>` : ""}
+    <div class="swipe-info">
+      <h3 class="swipe-name">${esc(displayName(p))}${p.age ? ` <span class="swipe-age">${esc(p.age)}</span>` : ""}${window.ML_ONLINE && window.ML_ONLINE(p) ? ' <span class="online-dot" title="online"></span>' : ""}</h3>
+      ${p.username ? `<p class="swipe-username">@${esc(String(p.username).replace(/^@/, ""))}</p>` : ""}
+      ${meta ? `<p class="swipe-meta">📍 ${esc(meta)}</p>` : ""}
+      ${looking}
+      ${p.bio ? `<p class="swipe-bio">${esc(p.bio)}</p>` : ""}
+    </div>
+  </article>`;
+}
+function renderSwipeDeck() {
+  const deck = $("swipeDeck"); if (!deck) return;
+  const people = swipeDeckPeople();
+  if (!people.length) {
+    deck.innerHTML = `<div class="swipe-empty">
+      <div class="swipe-empty-heart" aria-hidden="true">♥</div>
+      <p>${esc(t("swipeEmpty"))}</p>
+      ${swipePassSet().size ? `<button type="button" class="btn btn-primary" id="swipeReset">${esc(t("swipeReset"))}</button>` : ""}
+    </div>`;
+    $("swipeReset")?.addEventListener("click", () => {
+      swipePassSet().clear(); saveSwipePasses(); renderPeople();
+    });
+    return;
+  }
+  const top = people[0];
+  deck.innerHTML = `
+    <p class="swipe-hint">${esc(t("swipeHint"))}</p>
+    <div class="swipe-stack">
+      ${people.slice(0, 3).map((p, i) => swipeCardHtml(p, i)).reverse().join("")}
+    </div>
+    <div class="swipe-actions">
+      <button type="button" class="swipe-btn swipe-btn-undo" id="swipeUndo"
+        ${swipePassSet().size ? "" : "disabled"} title="${esc(t("swipeUndo"))}" aria-label="${esc(t("swipeUndo"))}">↩</button>
+      <button type="button" class="swipe-btn swipe-btn-pass" id="swipePassBtn"
+        title="${esc(t("swipePass"))}" aria-label="${esc(t("swipePass"))}">✕</button>
+      <button type="button" class="swipe-btn swipe-btn-like" id="swipeLikeBtn"
+        title="${esc(t("swipeLike"))}" aria-label="${esc(t("swipeLike"))}">♥</button>
+      <button type="button" class="swipe-btn swipe-btn-chat" id="swipeChatBtn"
+        title="${esc(t("chatBtn"))}" aria-label="${esc(t("chatBtn"))}">💬</button>
+    </div>
+    <p class="swipe-count">${esc(t("swipeLeft", { n: people.length }))}</p>`;
+  $("swipeLikeBtn").addEventListener("click", () => swipeDecide(top.id, true));
+  $("swipePassBtn").addEventListener("click", () => swipeDecide(top.id, false));
+  $("swipeChatBtn").addEventListener("click", () => startDirectChat(top.id));
+  $("swipeUndo")?.addEventListener("click", () => {
+    const passes = [...swipePassSet()];
+    if (!passes.length) return;
+    swipePassSet().delete(passes[passes.length - 1]);
+    saveSwipePasses(); renderPeople();
+  });
+  bindSwipeDrag(deck.querySelector(".swipe-top"), top.id);
+}
+function bindSwipeDrag(card, personId) {
+  if (!card) return;
+  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, moved = false;
+  const likeStamp = card.querySelector(".swipe-stamp-like");
+  const passStamp = card.querySelector(".swipe-stamp-pass");
+  card.addEventListener("pointerdown", (e) => {
+    if (state.swipeBusy) return;
+    dragging = true; moved = false;
+    startX = e.clientX; startY = e.clientY; dx = 0; dy = 0;
+    card.setPointerCapture?.(e.pointerId);
+    card.classList.add("swipe-dragging");
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    dx = e.clientX - startX; dy = e.clientY - startY;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+    card.style.transform =
+      `translate(${dx}px, ${dy * 0.35}px) rotate(${dx / 14}deg)`;
+    if (likeStamp) likeStamp.style.opacity = Math.min(1, Math.max(0, dx / 90));
+    if (passStamp) passStamp.style.opacity = Math.min(1, Math.max(0, -dx / 90));
+  });
+  const finish = () => {
+    if (!dragging) return;
+    dragging = false;
+    card.classList.remove("swipe-dragging");
+    if (Math.abs(dx) >= 90) { swipeDecide(personId, dx > 0, card); return; }
+    card.style.transform = "";
+    if (likeStamp) likeStamp.style.opacity = 0;
+    if (passStamp) passStamp.style.opacity = 0;
+    if (!moved) openPersonProfile(personId); // tap = profile
+  };
+  card.addEventListener("pointerup", finish);
+  card.addEventListener("pointercancel", finish);
+}
+async function swipeDecide(personId, liked, cardEl = null) {
+  if (state.swipeBusy) return;
+  state.swipeBusy = true;
+  const card = cardEl || document.querySelector(".swipe-top");
+  if (card) {
+    card.classList.add("swipe-fly");
+    card.style.transform =
+      `translate(${liked ? 130 : -130}vw, -4vh) rotate(${liked ? 18 : -18}deg)`;
+    await new Promise((r) => setTimeout(r, 260));
+  }
+  try {
+    if (liked) {
+      await likeAction(personId, { silent: true }); // match modal if mutual
+    } else {
+      swipePassSet().add(personId); saveSwipePasses();
+    }
+  } finally {
+    state.swipeBusy = false;
+    renderPeople();
+  }
+}
+
 function renderPeople() {
   const q = ($("peopleSearch").value || "").trim().toLowerCase();
+  // Discover (swipe) is the default view; searching switches to the list.
+  if (q && state.peopleMode === "discover") state.peopleMode = "list";
+  const discover = state.peopleMode === "discover";
+  document.querySelectorAll("[data-people-mode]").forEach((el) =>
+    el.classList.toggle("active", el.dataset.peopleMode === state.peopleMode));
+  $("swipeDeck")?.classList.toggle("hidden", !discover);
+  $("peopleFilter")?.classList.toggle("hidden", discover);
+  $("peopleList")?.classList.toggle("hidden", discover);
   document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
     el.classList.toggle("active", el.dataset.filter === state.peopleFilter));
   const badge = $("friendReqBadge");
@@ -923,8 +1112,9 @@ function renderPeople() {
     el.setAttribute("aria-label", t("likedMeTitle", { n: likedEntries.length }));
   }
 
-  let rows = state.people.filter((p) => !isBlocked(p.id)).filter((p) => !q ||
-    [displayName(p), p.factory, p.area, p.username ? "@" + p.username : ""].join(" ").toLowerCase().includes(q));
+  if (discover) { renderSwipeDeck(); return; }
+  let rows = state.people.filter((p) => p.id !== "ai-helper" && !isBlocked(p.id))
+    .filter((p) => personMatchesSearch(p, q));
   if (state.peopleFilter === "female" || state.peopleFilter === "male")
     rows = rows.filter((p) => p.gender === state.peopleFilter);
   let head = "";
@@ -950,7 +1140,8 @@ function renderPeople() {
     return;
   } else if (state.peopleFilter === "friends") {
     const reqs = incomingRequests()
-      .map((f) => personById(f.requester_id)).filter(Boolean);
+      .map((f) => personById(f.requester_id)).filter(Boolean)
+      .filter((p) => personMatchesSearch(p, q));
     if (reqs.length)
       head = `<h3 class="section-title">${t("friendRequests", { n: reqs.length })}</h3>` +
         reqs.map(personCard).join("") +
@@ -2144,7 +2335,14 @@ $("chatSearch").addEventListener("input", (e) => {
   state.chatSearch = e.target.value; renderChats();
 });
 document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
-  el.addEventListener("click", () => { state.peopleFilter = el.dataset.filter; renderPeople(); }));
+  el.addEventListener("click", () => {
+    state.peopleFilter = el.dataset.filter;
+    state.peopleMode = "list"; renderPeople();
+  }));
+document.querySelectorAll("[data-people-mode]").forEach((el) =>
+  el.addEventListener("click", () => {
+    state.peopleMode = el.dataset.peopleMode; renderPeople();
+  }));
 $("newJobBtn").addEventListener("click", openJobForm);
 $("newGroupBtn").addEventListener("click", openGroupForm);
 /* Profile panels open as a bottom-sheet overlay in place (no page scroll) */
