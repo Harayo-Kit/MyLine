@@ -646,6 +646,23 @@ function likeQuota() {
   return { used, remaining: LIKE_DAILY_LIMIT - used,
     resetAt: used >= LIKE_DAILY_LIMIT && events.length ? events[0] + day : null };
 }
+/* After the 10-like limit is used up, people not yet known to me
+   (not liked / not liked-me / not a friend / no existing chat) are
+   blurred in Discover + list: only age stays clear, name + photos
+   blurred, until the 24h quota resets. */
+function isBlurredPerson(p) {
+  if (!p || !state.me || p.id === state.me.id) return false;
+  if (likeQuota().remaining > 0) return false;
+  if (iLiked(p.id) || likedMe(p.id)) return false;
+  if (friendshipWith(p.id)?.status === "accepted") return false;
+  if (state.conversations.some((c) => !c.is_group &&
+      (c.memberIds || []).includes(p.id))) return false;
+  return true;
+}
+function blurredLockHtml(cls = "") {
+  const q = likeQuota();
+  return `<span class="blur-lock ${cls}">🔒 ${esc(t("likeBlurred"))} <span data-like-countdown>${q.resetAt ? esc(t("likeLimitWait", { time: fmtCountdown(q.resetAt - Date.now()) })) : ""}</span></span>`;
+}
 function fmtCountdown(ms) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
@@ -881,6 +898,27 @@ function bindProfileViewTaps(root) {
 }
 
 function personCard(p, likedAt = null) {
+  const blurred = isBlurredPerson(p);
+  if (blurred) {
+    return `<div class="row person-row person-blurred">
+    <span class="row-main">
+      <button class="person-tap" data-profile-view="${p.id}"
+        aria-label="${esc(t("likeBlurred"))}">
+        <span class="blur-avatar" aria-hidden="true">${avatarHtml(p)}</span>
+        <span class="row-main">
+          <span class="row-name blur-text" aria-hidden="true">${esc(displayName(p))}</span>
+          <span class="row-sub blur-age">${p.age ? esc(p.age) : ""}</span>
+          ${blurredLockHtml("small")}
+        </span>
+      </button>
+      <span class="person-actions">
+        <span class="pc-spacer"></span>
+        <button class="btn btn-small btn-ghost pc-icon" data-block="${p.id}" title="${esc(t("block"))}" aria-label="${esc(t("block"))}">🚫</button>
+        <button class="btn btn-small btn-ghost pc-icon" data-report="${p.id}" title="${esc(t("report"))}" aria-label="${esc(t("report"))}">⚑</button>
+      </span>
+    </span>
+  </div>`;
+  }
   const km = distanceKm(state.me, p);
   const genderVal = p.gender === "female" ? t("filterFemale")
     : p.gender === "male" ? t("filterMale") : "";
@@ -1037,11 +1075,12 @@ function swipeDeckPeople() {
     .map((x) => x.p);
 }
 function swipeCardHtml(p, depth) {
+  const blurred = isBlurredPerson(p);
   const photos = Array.isArray(p.photos) ? p.photos.filter(Boolean) : [];
   const heroUrl = photos[0] || p.photo_url || "";
   const hero = heroUrl
-    ? `<img class="swipe-img${isPresetAvatar(heroUrl) ? " preset" : ""}" src="${esc(heroUrl)}" alt="" draggable="false">`
-    : `<span class="swipe-initial">${esc(initial(displayName(p)))}</span>`;
+    ? `<img class="swipe-img${isPresetAvatar(heroUrl) ? " preset" : ""}${blurred ? " blur-img" : ""}" src="${esc(heroUrl)}" alt="" draggable="false">`
+    : `<span class="swipe-initial${blurred ? " blur-img" : ""}">${esc(initial(displayName(p)))}</span>`;
   const km = distanceKm(state.me, p);
   const meta = [p.area, p.factory,
     km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
@@ -1055,12 +1094,13 @@ function swipeCardHtml(p, depth) {
     ${depth === 0 ? `<span class="swipe-stamp swipe-stamp-like">♥ ${esc(t("swipeLike"))}</span>
     <span class="swipe-stamp swipe-stamp-pass">✕ ${esc(t("swipePass"))}</span>` : ""}
     ${likedMe(p.id) ? `<span class="swipe-liked-you">♥ ${esc(t("likedYou"))}</span>` : ""}
+    ${blurred ? blurredLockHtml("swipe-lock") : ""}
     <div class="swipe-info">
-      <h3 class="swipe-name">${esc(displayName(p))}${p.age ? ` <span class="swipe-age">${esc(p.age)}</span>` : ""}${window.ML_ONLINE && window.ML_ONLINE(p) ? ' <span class="online-dot" title="online"></span>' : ""}</h3>
-      ${p.username ? `<p class="swipe-username">@${esc(String(p.username).replace(/^@/, ""))}</p>` : ""}
-      ${meta ? `<p class="swipe-meta">📍 ${esc(meta)}</p>` : ""}
-      ${looking}
-      ${p.bio ? `<p class="swipe-bio">${esc(p.bio)}</p>` : ""}
+      <h3 class="swipe-name">${blurred ? `<span class="blur-text" aria-hidden="true">${esc(displayName(p))}</span>` : esc(displayName(p))}${p.age ? ` <span class="swipe-age">${esc(p.age)}</span>` : ""}${!blurred && window.ML_ONLINE && window.ML_ONLINE(p) ? ' <span class="online-dot" title="online"></span>' : ""}</h3>
+      ${!blurred && p.username ? `<p class="swipe-username">@${esc(String(p.username).replace(/^@/, ""))}</p>` : ""}
+      ${!blurred && meta ? `<p class="swipe-meta">📍 ${esc(meta)}</p>` : ""}
+      ${blurred ? "" : looking}
+      ${!blurred && p.bio ? `<p class="swipe-bio">${esc(p.bio)}</p>` : ""}
     </div>
   </article>`;
 }
@@ -1091,7 +1131,7 @@ function renderSwipeDeck() {
         title="${esc(t("swipePass"))}" aria-label="${esc(t("swipePass"))}">✕</button>
       <button type="button" class="swipe-btn swipe-btn-like" id="swipeLikeBtn" ${likeQuota().remaining <= 0 ? "disabled" : ""}
         title="${esc(t("swipeLike"))}" aria-label="${esc(t("swipeLike"))}">♥</button>
-      <button type="button" class="swipe-btn swipe-btn-chat" id="swipeChatBtn"
+      <button type="button" class="swipe-btn swipe-btn-chat" id="swipeChatBtn" ${isBlurredPerson(top) ? "disabled" : ""}
         title="${esc(t("chatBtn"))}" aria-label="${esc(t("chatBtn"))}">💬</button>
     </div>
     <p class="swipe-count">${esc(t("swipeLeft", { n: people.length }))}</p>`;
@@ -1934,6 +1974,7 @@ function LANG_NAMES() { return { en: "ENGLISH", my: "မြန်မာ", th: "�
 function openPersonProfile(personId) {
   const p = personById(personId);
   if (!p || p.id === state.me.id) return;
+  if (isBlurredPerson(p)) { showLikeLimit(); return; }
   const gender = p.gender === "female" ? t("filterFemale")
     : p.gender === "male" ? t("filterMale") : "";
   const photos = Array.isArray(p.photos) ? p.photos.filter(Boolean) : [];
