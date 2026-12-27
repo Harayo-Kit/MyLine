@@ -625,11 +625,10 @@ function likedMeEntries() {
     .map((l) => ({ like: l, person: personById(l.liker_id) }))
     .filter((x) => x.person && !isBlocked(x.person.id) && !x.person.banned);
 }
-/* Daily like limit: 10 likes per rolling 24 hours. Server enforces it
-   with a trigger + like_events ledger (supabase/like-limit.sql), so
-   unliking does not refund a like. Client shows remaining + countdown. */
+/* Unlimited likes for everyone: no daily limit, no blur, no quota bar.
+   Server trigger enforcement disabled in supabase/like-limit.sql. */
 const LIKE_DAILY_LIMIT = 10;
-const isLikeUnlimited = () => state.me?.role === "admin" || state.likeQuotaServer?.unlimited === true;
+const isLikeUnlimited = () => true;
 function likeQuota() {
   if (isLikeUnlimited()) return { used: 0, remaining: Infinity, resetAt: null, unlimited: true };
   const now = Date.now(), day = 24 * 60 * 60 * 1000;
