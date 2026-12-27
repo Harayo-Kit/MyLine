@@ -1995,3 +1995,57 @@ body.sheet-locked{overflow:hidden}
 .panel-head{margin-bottom:8px}
 .panel-head h2{font-size:1.25rem}
 #chatSearch{margin-bottom:9px;padding:11px 16px}
+
+/* ===== Compact controls + denser chat list (user: buttons too big) ===== */
+.btn{padding:7px 14px;min-height:38px;font-size:.92rem;line-height:1.35}
+.btn-big{padding:11px 16px;font-size:1rem;min-height:44px}
+.btn-big-tap{min-height:42px;padding:9px 16px}
+.btn-small{min-height:36px;padding:6px 12px;font-size:.88rem}
+.link-btn{min-height:38px;padding:6px 8px;font-size:.92rem}
+.chip{padding:6px 13px;min-height:36px;font-size:.9rem}
+.chips{gap:6px;margin-bottom:9px}
+.lang-toggle{padding:3px;gap:3px}
+.lang-btn{padding:5px 11px;min-height:32px;font-size:.88rem}
+.topbar{padding:6px 10px;gap:7px;flex-wrap:nowrap}
+.topbar .lang-btn{padding:5px 10px;min-height:32px;font-size:.86rem}
+.brand{gap:8px;min-width:0}
+.brand-logo{width:36px;height:36px;border-radius:11px}
+.brand h1{font-size:1.05rem;line-height:1.2}
+.brand p{font-size:.76rem;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:90px}
+.theme-cycle-btn{width:36px;height:36px;min-height:36px;padding:0;flex:0 0 auto}
+.theme-cycle-btn .theme-dot{width:19px;height:19px}
+#logoutBtn{padding:6px 11px;min-height:34px;font-size:.86rem;flex:0 0 auto}
+.tab-panel{padding:9px 10px 96px}
+.panel-head{margin-bottom:7px;gap:8px}
+.panel-head h2{font-size:1.12rem;line-height:1.35}
+.search,#chatSearch,#peopleSearch{margin-bottom:8px;padding:8px 13px;font-size:.95rem;border-radius:13px}
+input[type=text],input[type=email],input[type=password],input[type=tel],input[type=search],input[type=number],input[type=url],select{padding:10px 13px;font-size:.98rem}
+#chatList{gap:4px}
+.chat-row{padding:5px 7px 5px 9px;border-radius:14px;gap:6px;min-height:54px}
+.chat-row-person{gap:9px}
+.chat-avatar-wrap .avatar{width:40px;height:40px;font-size:.95rem;box-shadow:0 0 0 2px var(--ring),0 4px 10px -4px var(--shadow)}
+.chat-row .row-name{font-size:.94rem;line-height:1.28}
+.chat-row .row-sub{font-size:.8rem;line-height:1.28}
+.row-time{font-size:.7rem}
+.unread-badge{min-width:17px;height:17px;font-size:.68rem}
+.unread-dot{width:10px;height:10px}
+.chat-row-menu{width:28px;height:40px;font-size:1.1rem}
+.chat-row-open{gap:2px}
+.tabbar{padding:4px 6px;bottom:calc(7px + env(safe-area-inset-bottom))}
+.tab{min-height:50px;padding:5px 2px 4px;font-size:.8rem}
+.tab-ico{width:20px;height:20px}
+.send-btn{height:42px;padding:0 16px;font-size:.92rem}
+.attach-btn{width:42px;height:42px;font-size:1.3rem}
+.send-bar input{height:42px;padding:9px 15px}
+#voiceCallBtn,#videoCallBtn{width:38px;height:38px;font-size:1rem}
+.person-actions{gap:6px;margin-top:8px}
+.friend-tag{min-height:36px;padding:5px 11px;font-size:.88rem}
+.safety-actions .btn-small{min-height:34px;font-size:.84rem}
+@media (max-width:420px){
+  .brand p{display:none}
+  .topbar .lang-btn{padding:5px 8px}
+}
+.chat-row-person,.chat-row-open{min-height:0}
+.chat-row-open{padding:0}
+.row-time{line-height:1.25}
+.search,#chatSearch,#peopleSearch{height:40px;margin-top:0}

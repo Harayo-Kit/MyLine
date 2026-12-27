@@ -2091,7 +2091,10 @@ async function init() {
 
 /* Themes: pink/blue/green/dark + movie styles superhero/kpop/hollywood/bollywood/wuxia */
 const THEMES = ["pink", "blue", "green", "dark", "superhero", "kpop", "hollywood", "bollywood", "wuxia", "spring", "summer", "autumn", "winter", "forest", "ocean", "mountain", "theater", "galaxy", "bigcity", "skyscraper"];
+try { const _st = localStorage.getItem("myline-theme");
+  if (_st === "green" || _st === "forest") localStorage.setItem("myline-theme", "pink"); } catch (e) { /* ignore */ }
 let currentTheme = document.documentElement.dataset.theme;
+if (currentTheme === "green" || currentTheme === "forest") currentTheme = "pink";
 if (!THEMES.includes(currentTheme)) currentTheme = "pink";
 function setTheme(theme) {
   if (!THEMES.includes(theme)) return;
@@ -2112,14 +2115,27 @@ $("themeCycleBtn")?.addEventListener("click", () =>
 setTheme(currentTheme);
 
 /* Customize: own accent colour + light/dark base, on top of chosen theme */
-const ACCENT_PRESETS = ["#e11d48", "#dc2626", "#ea580c", "#d97706", "#16a34a", "#0f766e", "#0284c7", "#7c3aed", "#db2777", "#111827"];
+const ACCENT_PRESETS = ["#e11d48", "#dc2626", "#ea580c", "#d97706", "#db2777", "#9333ea", "#0284c7", "#7c3aed", "#2563eb", "#111827"];
 let customAccent = "";
 let customBase = "theme";
 try {
   customAccent = localStorage.getItem("myline-accent") || "";
   customBase = localStorage.getItem("myline-base") || "theme";
 } catch (e) { /* ignore */ }
-if (!/^#[0-9a-fA-F]{6}$/.test(customAccent)) customAccent = "";
+function isGreenHue(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex || "")) return false;
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (!d || d / Math.max(mx, 0.0001) < 0.12) return false;
+  let hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hue *= 60; if (hue < 0) hue += 360;
+  return hue >= 60 && hue <= 185;
+}
+if (!/^#[0-9a-fA-F]{6}$/.test(customAccent) || isGreenHue(customAccent)) {
+  customAccent = "";
+  try { localStorage.removeItem("myline-accent"); } catch (e) { /* ignore */ }
+}
 if (!["theme", "light", "dark"].includes(customBase)) customBase = "theme";
 function shade(hex, amt) {
   const n = parseInt(hex.slice(1), 16);
@@ -2127,6 +2143,7 @@ function shade(hex, amt) {
   return "#" + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 function applyCustomize() {
+  if (isGreenHue(customAccent)) customAccent = "";
   const root = document.documentElement;
   if (customBase === "theme") delete root.dataset.base; else root.dataset.base = customBase;
   const vars = ["--primary-a", "--primary-b", "--accent-a", "--accent-b", "--blue", "--unread", "--ring"];
