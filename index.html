@@ -9,14 +9,14 @@
 <link rel="apple-touch-icon" id="appleTouchIcon">
 <link rel="manifest" href="manifest.webmanifest">
 <script>try{var _saved=localStorage.getItem("myline-theme");if(!localStorage.getItem("myline-main-theme-v1")){_saved="pink";localStorage.setItem("myline-theme","pink");localStorage.setItem("myline-main-theme-v1","1");localStorage.removeItem("myline-accent");localStorage.removeItem("myline-base");}if(_saved==="green"||_saved==="forest"){_saved="pink";localStorage.setItem("myline-theme","pink");}var _th=new URLSearchParams(location.search).get("theme")||_saved;if(_th==="green"||_th==="forest")_th="pink";if(["pink","blue","dark","superhero","kpop","hollywood","bollywood","wuxia","spring","summer","autumn","winter","ocean","mountain","theater","galaxy","bigcity","skyscraper"].includes(_th))document.documentElement.dataset.theme=_th;var _bs=localStorage.getItem("myline-base");if(_bs==="light"||_bs==="dark")document.documentElement.dataset.base=_bs;var _ac=localStorage.getItem("myline-accent");var _green=function(h){if(!/^#[0-9a-fA-F]{6}$/.test(h||""))return false;var n=parseInt(h.slice(1),16),r=(n>>16)/255,g=((n>>8)&255)/255,b=(n&255)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(!d||d/Math.max(mx,.0001)<.12)return false;var hue=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;hue*=60;if(hue<0)hue+=360;return hue>=60&&hue<=185;};if(_green(_ac)){localStorage.removeItem("myline-accent");_ac="";}if(/^#[0-9a-fA-F]{6}$/.test(_ac||"")){var _r=document.documentElement.style;["--primary-a","--accent-a","--blue","--unread","--ring"].forEach(function(v){_r.setProperty(v,_ac)});}}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=20261227m">
-<link rel="stylesheet" href="styles-features.css?v=20261227m">
-<link rel="stylesheet" href="styles-photo.css?v=20261227m">
+<link rel="stylesheet" href="styles.css?v=20261227n">
+<link rel="stylesheet" href="styles-features.css?v=20261227n">
+<link rel="stylesheet" href="styles-photo.css?v=20261227n">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="logo.js?v=20261227m"></script>
-<script src="avatars.js?v=20261227m"></script>
-<script src="config.js?v=20261227m"></script>
-<script src="i18n.js?v=20261227m"></script>
+<script src="logo.js?v=20261227n"></script>
+<script src="avatars.js?v=20261227n"></script>
+<script src="config.js?v=20261227n"></script>
+<script src="i18n.js?v=20261227n"></script>
 </head>
 <body>
 
@@ -138,11 +138,10 @@
     <div class="panel-head"><h2 data-i18n="profileHead">Profile · ကိုယ့်အချက်အလက်</h2></div>
     <form id="profileForm" class="card form-card">
       <div class="profile-hero">
-        <label class="profile-hero-photo" for="profilePhotoFile" data-i18n-title="profilePhotoHint">
+        <button type="button" class="profile-hero-photo" id="profileHeroPhotoBtn" aria-label="View profile photo">
           <img id="profilePhotoPreview" class="avatar avatar-photo profile-hero-img hidden" alt="">
           <span id="profilePhotoInitial" class="avatar profile-hero-img">?</span>
-          <span class="profile-hero-cam" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
-        </label>
+        </button>
         <input type="file" id="profilePhotoFile" accept="image/*" class="hidden">
         <div class="profile-hero-text">
         <p class="profile-hero-name" id="profileHeroName"></p>
@@ -152,13 +151,6 @@
         <p class="meta" id="profilePhotoMsg"></p>
         </div>
       </div>
-      <nav class="profile-menu">
-        <button type="button" class="profile-menu-btn" data-profile-panel="edit"><span data-i18n="menuEdit">✏️ ကိုယ့်အချက်အလက် ပြင်ရန်</span><span>›</span></button>
-        <button type="button" class="profile-menu-btn" id="menuPhotosBtn"><span data-i18n="menuPhotos">🖼 ဓာတ်ပုံများ</span><span>›</span></button>
-        <button type="button" class="profile-menu-btn" data-profile-panel="avatar"><span data-i18n="menuAvatar">🎭 Avatar ရွေးရန်</span><span>›</span></button>
-        <button type="button" class="profile-menu-btn" data-profile-panel="theme"><span data-i18n="menuTheme">🎨 Theme ရွေးရန်</span><span>›</span></button>
-        <button type="button" class="profile-menu-btn" data-profile-panel="language"><span data-i18n="menuLanguage">🌐 ဘာသာစကား</span><span>›</span></button>
-      </nav>
       <section class="profile-gallery-section" id="profileGallerySection">
         <div class="profile-gallery-head"><h3 data-i18n="menuPhotos">🖼 ဓာတ်ပုံများ</h3></div>
         <p class="meta" data-i18n="galleryHint">ပုံနှိပ်ရင် အကြီးမြင်ရမယ်။ ★ အဓိကပုံ။ ✕ ဖျက်ရန်။</p>
@@ -166,6 +158,12 @@
         <input type="file" id="galleryFile" accept="image/*" multiple class="hidden">
         <p class="meta" id="galleryMsg"></p>
       </section>
+      <nav class="profile-menu">
+        <button type="button" class="profile-menu-btn" data-profile-panel="edit"><span data-i18n="menuEdit">✏️ ကိုယ့်အချက်အလက် ပြင်ရန်</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="avatar"><span data-i18n="menuAvatar">🎭 Avatar ရွေးရန်</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="theme"><span data-i18n="menuTheme">🎨 Theme ရွေးရန်</span><span>›</span></button>
+        <button type="button" class="profile-menu-btn" data-profile-panel="language"><span data-i18n="menuLanguage">🌐 ဘာသာစကား</span><span>›</span></button>
+      </nav>
       <div class="profile-panel hidden" id="panel-avatar">
         <p class="avatar-pick-label" data-i18n="avatarPickLabel">ကိုယ့်ပုံ မတင်ချင်ရင် ဒီရုပ်ပုံလေးတွေ ရွေးပါ</p>
         <div class="avatar-picker" id="profileAvatarPicker"></div>
@@ -374,8 +372,8 @@
 
 <div id="toast" class="toast hidden"></div>
 
-<script src="app.js?v=20261227m"></script>
-<script src="features.js?v=20261227m"></script>
-<script src="photo.js?v=20261227m"></script>
+<script src="app.js?v=20261227n"></script>
+<script src="features.js?v=20261227n"></script>
+<script src="photo.js?v=20261227n"></script>
 </body>
 </html>

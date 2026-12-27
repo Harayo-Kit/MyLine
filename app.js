@@ -1998,9 +1998,9 @@ $("profileSheetBackdrop")?.addEventListener("click", closeProfileSheet);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeProfileSheet();
 });
-$("menuPhotosBtn")?.addEventListener("click", () => {
-  renderGallery();
-  $("profileGallerySection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+$("profileHeroPhotoBtn")?.addEventListener("click", () => {
+  const urls = [...new Set([state.me?.photo_url, ...(state.me?.photos || [])].filter(Boolean))];
+  if (urls.length && window.ML_PHOTO_VIEW) window.ML_PHOTO_VIEW(urls, 0);
 });
 $("galleryFile").addEventListener("change", (e) => {
   handleGalleryFiles(e.target.files); e.target.value = "";

@@ -2918,3 +2918,7 @@ body,.splash,.chat-view{
 .person-actions .btn,.person-actions .friend-tag{padding:4px 8px!important;font-size:.76rem!important;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .person-actions .pc-icon{width:30px;flex:0 0 30px}
 .pc-spacer{display:none}
+
+/* Own profile: photo tap = viewer, menu below photos */
+.profile-hero-photo{border:0;padding:0;background:none;cursor:pointer}
+.profile-menu{margin-top:14px}
