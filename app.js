@@ -1449,12 +1449,14 @@ async function sendMessage(body) {
 /* ---------------- Modal helpers ---------------- */
 function openModal(title, bodyHtml) {
   state.profileViewId = null;
+  $("modalBackdrop").classList.remove("pv-backdrop");
   $("modalTitle").textContent = title;
   $("modalBody").innerHTML = bodyHtml;
   $("modalBackdrop").classList.remove("hidden");
 }
 function closeModal() {
   state.profileViewId = null;
+  $("modalBackdrop").classList.remove("pv-backdrop");
   $("modalBackdrop").classList.add("hidden");
 }
 
@@ -1467,39 +1469,53 @@ function openPersonProfile(personId) {
   if (!p || p.id === state.me.id) return;
   const gender = p.gender === "female" ? t("filterFemale")
     : p.gender === "male" ? t("filterMale") : "";
-  const rows = [
-    [t("detailAge"), p.age ? t("yearsOld", { n: p.age }) : ""],
-    [t("detailGender"), gender],
-    [t("detailArea"), p.area || ""],
-    [t("detailFactory"), p.factory || ""],
-    [t("detailLookingFor"), p.looking_for ? (LOOKING_FOR()[p.looking_for] || "") : ""],
-    [t("detailBio"), p.bio || ""]
-  ].filter(([, v]) => v);
-  const photo = p.photo_url
-    ? `<img class="profile-view-photo${isPresetAvatar(p.photo_url) ? " preset" : ""}" src="${esc(p.photo_url)}" alt="">`
-    : `<span class="avatar profile-view-initial">${esc(initial(displayName(p)))}</span>`;
-  openModal(t("viewProfile"), `
-    ${photo}
-    <h3 class="profile-view-name">${esc(displayName(p))}</h3>
-    ${rows.length ? `<div class="profile-details">${rows.map(([label, v]) => `
-      <div class="profile-detail">
-        <span class="profile-detail-label">${esc(label)}</span>
-        <span class="profile-detail-value">${esc(v)}</span>
-      </div>`).join("")}</div>` : ""}
-    ${(Array.isArray(p.photos) && p.photos.length) ? `
-    <p class="avatar-pick-label">${esc(t("photosLabel"))}</p>
-    <div class="gallery-grid">${p.photos.map((u) => `
-      <a class="gallery-item" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
-        <img src="${esc(u)}" alt=""></a>`).join("")}</div>` : ""}
-    <div class="profile-view-actions">
-      <button class="btn btn-primary btn-chat" data-profile-chat="${p.id}">${t("chatBtn")}</button>
-      ${likeButton(p, "data-profile-like")}
-      ${friendButtons(p, "profile-friend")}
+  const photos = Array.isArray(p.photos) ? p.photos.filter(Boolean) : [];
+  const heroUrl = photos[0] || p.photo_url || "";
+  const hero = heroUrl
+    ? `<img class="pv-hero-img${isPresetAvatar(heroUrl) ? " preset" : ""}" src="${esc(heroUrl)}" alt="">`
+    : `<span class="pv-hero-initial">${esc(initial(displayName(p)))}</span>`;
+  const km = distanceKm(state.me, p);
+  const chips = [
+    p.area ? `📍 ${p.area}` : "",
+    km != null ? `🧭 ${t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) })}` : "",
+    p.looking_for ? `💗 ${LOOKING_FOR()[p.looking_for] || ""}` : "",
+    gender ? `${p.gender === "female" ? "♀" : "♂"} ${gender}` : "",
+    p.factory ? `💼 ${p.factory}` : ""
+  ].filter(Boolean);
+  const online = window.ML_ONLINE && window.ML_ONLINE(p);
+  openModal("", `
+  <div class="pv">
+    <div class="pv-hero">
+      ${hero}
+      <div class="pv-hero-shade"></div>
+      ${online ? `<span class="pv-online"><span class="pv-online-dot"></span>Online</span>` : ""}
+      <div class="pv-hero-text">
+        <h3 class="pv-name">${esc(displayName(p))}${p.age ? `<span class="pv-age">, ${esc(p.age)}</span>` : ""}</h3>
+        ${p.username ? `<p class="pv-username">@${esc(String(p.username).replace(/^@/, ""))}</p>` : ""}
+      </div>
     </div>
-    <div class="person-actions safety-actions">
-      <button class="btn btn-small btn-ghost" data-profile-block="${p.id}">${t("block")}</button>
-      <button class="btn btn-small btn-ghost" data-profile-report="${p.id}">${t("report")}</button>
-    </div>`);
+    <div class="pv-body">
+      ${chips.length ? `<div class="pv-chips">${chips.map((c) =>
+        `<span class="pv-chip">${esc(c)}</span>`).join("")}</div>` : ""}
+      ${p.bio ? `<div class="pv-bio"><span class="pv-bio-mark">“</span><p>${esc(p.bio)}</p></div>` : ""}
+      ${photos.length ? `
+      <div class="pv-gallery">${photos.map((u) => `
+        <a class="pv-gallery-item" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
+          <img src="${esc(u)}" alt="" loading="lazy"></a>`).join("")}</div>` : ""}
+      <div class="pv-actions">
+        <button class="pv-btn pv-btn-chat" data-profile-chat="${p.id}">
+          <span class="pv-btn-ico">💬</span><span>${t("chatBtn")}</span></button>
+        ${likeButton(p, "data-profile-like")}
+        ${friendButtons(p, "profile-friend")}
+      </div>
+      <div class="pv-safety">
+        <button class="pv-safety-btn" data-profile-block="${p.id}">${t("block")}</button>
+        <span class="pv-safety-sep">·</span>
+        <button class="pv-safety-btn" data-profile-report="${p.id}">${t("report")}</button>
+      </div>
+    </div>
+  </div>`);
+  $("modalBackdrop").classList.add("pv-backdrop");
   state.profileViewId = p.id;
   const body = $("modalBody");
   body.querySelector("[data-profile-chat]").addEventListener("click", () => {
