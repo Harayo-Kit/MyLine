@@ -193,7 +193,37 @@ async function loadMessages(convId) {
   refreshLastMessages();
 }
 
-/* Realtime when configured; polling fallback every 8s while a chat is open. */
+/* Reload conversations/members/messages from the server (e.g. a chat the
+   other person just created) without disturbing the open chat: the message
+   input is never re-rendered, so typed text and focus survive, and the
+   message list only re-renders when its contents actually changed. */
+let refreshing = false, refreshPending = false;
+async function refreshFromServer() {
+  if (state.demo) return;
+  if (refreshing) { refreshPending = true; return; }
+  refreshing = true;
+  try {
+    do {
+      refreshPending = false;
+      const openId = state.openChatId;
+      const chatSig = () => state.conversations.map((c) =>
+        c.id + ":" + c.memberIds.join(",") + ":" + (c.lastAt || "")).join("|");
+      const msgSig = () => openId
+        ? (state.messages[openId] || []).map((m) => m.id).join(",") : "";
+      const beforeChats = chatSig(), beforeMsgs = msgSig();
+      await loadAll();
+      if (openId && convById(openId)) await loadMessages(openId);
+      if (chatSig() !== beforeChats) renderChats();
+      if (openId && state.openChatId === openId && msgSig() !== beforeMsgs)
+        renderMessages();
+    } while (refreshPending);
+  } catch (e) { /* polling/realtime refresh is best-effort; stay silent */ }
+  finally { refreshing = false; }
+}
+
+/* Realtime when configured; polling fallback every 8s. Both reload
+   conversations+members so a chat created by the other person appears
+   in the list (and can be found by startDirectChat) without reopening. */
 function subscribeRealtime() {
   if (state.demo || state.realtimeChannel) return;
   state.realtimeChannel = sb.channel("messages-all")
@@ -201,24 +231,26 @@ function subscribeRealtime() {
         { event: "INSERT", schema: "public", table: "messages" },
         (payload) => {
           const m = payload.new;
+          if (!convById(m.conversation_id)) { refreshFromServer(); return; }
           const list = (state.messages[m.conversation_id] ||= []);
           if (!list.some((x) => x.id === m.id)) list.push(m);
           refreshLastMessages();
           renderChats();
           if (state.openChatId === m.conversation_id) renderMessages();
         })
+    .on("postgres_changes",
+        { event: "INSERT", schema: "public", table: "conversations" },
+        () => refreshFromServer())
+    .on("postgres_changes",
+        { event: "INSERT", schema: "public", table: "conversation_members" },
+        () => refreshFromServer())
     .subscribe();
 }
 function startPolling() {
   stopPolling();
   if (state.demo) return;
-  state.pollTimer = setInterval(async () => {
-    if (!state.openChatId) return;
-    const before = (state.messages[state.openChatId] || []).length;
-    await loadMessages(state.openChatId);
-    if ((state.messages[state.openChatId] || []).length !== before) {
-      renderMessages(); renderChats();
-    }
+  state.pollTimer = setInterval(() => {
+    if (!document.hidden) refreshFromServer();
   }, 8000);
 }
 function stopPolling() { if (state.pollTimer) clearInterval(state.pollTimer); state.pollTimer = null; }
@@ -602,19 +634,34 @@ async function openChat(convId) {
   renderMessages();
   await loadMessages(convId);
   renderMessages(); renderChats();
-  startPolling();
   $("messageInput").focus();
 }
 function closeChat() {
   state.openChatId = null;
   $("chatView").classList.add("hidden");
-  stopPolling();
+  /* Polling keeps running so new chats from other people still appear. */
   renderChats();
 }
 
+/* The one shared 1-1 conversation with this person, if it exists.
+   If duplicates were created before this check existed, both sides
+   converge on the earliest-created one. */
+function findDirectChat(personId) {
+  return state.conversations
+    .filter((c) => !c.is_group && c.memberIds.length === 2 &&
+      c.memberIds.includes(state.me.id) && c.memberIds.includes(personId))
+    .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))[0]
+    || null;
+}
+
 async function startDirectChat(personId) {
-  const existing = state.conversations.find((c) => !c.is_group &&
-    c.memberIds.length === 2 && c.memberIds.includes(personId));
+  /* Refresh first: the other person may have created the chat after this
+     app loaded, and checking stale state would create a duplicate. */
+  if (!state.demo) {
+    try { await loadAll(); }
+    catch (e) { toast(e.message || String(e)); return; }
+  }
+  const existing = findDirectChat(personId);
   if (existing) { state.tab = "chats"; render(); openChat(existing.id); return; }
   if (state.demo) {
     const c = { id: "c" + Date.now(), is_group: false, title: "",
@@ -887,6 +934,7 @@ async function enterApp() {
   }
   $("appView").classList.remove("hidden");
   subscribeRealtime();
+  startPolling();
   render();
 }
 

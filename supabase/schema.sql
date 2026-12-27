@@ -203,7 +203,7 @@ create trigger profiles_guard_role
 -- Conversations: members can read; any signed-in user can create.
 drop policy if exists conversations_read on public.conversations;
 create policy conversations_read on public.conversations
-  for select to authenticated using (public.is_member(id));
+  for select to authenticated using (public.is_member(id) or created_by = auth.uid());
 
 drop policy if exists conversations_insert on public.conversations;
 create policy conversations_insert on public.conversations
