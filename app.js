@@ -223,7 +223,12 @@ const CHINESE_AVATARS = [
     head("#ffe0bd") + shortHair("#111827") + `<circle cx="62" cy="30" r="6" fill="#111827"/>` +
     eyes(57) + blush + smile(68)),
 ];
+const REAL_AVATARS = window.MYLINE_AVATARS || {};
 const PRESET_GROUPS = [
+  { key: "avatarGroupSuperhero", avatars: REAL_AVATARS.superhero || [] },
+  { key: "avatarGroupKpop", avatars: REAL_AVATARS.kpop || [] },
+  { key: "avatarGroupMovie", avatars: REAL_AVATARS.movie || [] },
+  { key: "avatarGroupChinese", avatars: REAL_AVATARS.chinese || [] },
   { key: "avatarGroupSuperhero", avatars: SUPERHERO_AVATARS },
   { key: "avatarGroupKpop", avatars: KPOP_AVATARS },
   { key: "avatarGroupMovie", avatars: MOVIE_AVATARS },
