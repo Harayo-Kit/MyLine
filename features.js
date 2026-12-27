@@ -214,7 +214,7 @@
       ? `<span class="msg-quote">${esc(displayName(personById(quoted.sender_id)))}: ` +
         `${esc(msgPreview(quoted).slice(0, 80))}</span>` : "";
     if (m.kind === "audio" && m.attachment_url)
-      html += `<span class="att-audio">🎤 <audio controls src="${esc(m.attachment_url)}"></audio></span>`;
+      html += `<span class="att-audio">🎤 <audio controls${attPath(m.attachment_url) ? ` data-att-path="${esc(attPath(m.attachment_url))}"` : ` src="${esc(m.attachment_url)}"`}></audio></span>`;
     else if (m.kind === "sticker")
       html += `<span class="att-sticker">${esc(m.body || "💗")}</span>`;
     else if (m.kind === "location") {

@@ -158,8 +158,11 @@ redeploys automatically if connected to GitHub.
 Run `supabase/chat-upgrade.sql` once on the live project (or re-run the
 whole `supabase/schema.sql`): message kind/attachment/unsent/pinned
 columns, member nickname + last_read_at, message_reactions table with
-RLS, and the public-read `chat-files` storage bucket (25 MB).
-Attachment links are public URLs — do not send sensitive files.
+RLS, and the private `chat-files` storage bucket (25 MB) — attachments
+are served via short-lived signed URLs to conversation members only
+(see `supabase/security-fix.sql`; also restricts profiles phone/email
+to owner/admin via the `public_profiles` view, and member-adding to
+the conversation creator/admin).
 
 ## Features upgrade (2026-12-27)
 Emoji/stickers, voice messages, reply/forward/edit, typing indicator,

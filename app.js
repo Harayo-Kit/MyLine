@@ -429,8 +429,12 @@ function markRead(convId) {
 async function loadAll() {
   if (state.demo) { demoData(); return; }
   const { data: { user } } = await sb.auth.getUser();
-  const [profiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions] = await Promise.all([
-    sb.from("profiles").select("*").order("display_name"),
+  const [profiles, publicProfiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions] = await Promise.all([
+    // Own row (+ all rows for admins) incl. private phone/email.
+    sb.from("profiles").select("*"),
+    // Everyone else via the public view: NO phone/email columns.
+    // Falls back to profiles if security-fix.sql not run yet.
+    sb.from("public_profiles").select("*").order("display_name"),
     sb.from("conversations").select("*"),
     sb.from("conversation_members").select("*"),
     sb.from("jobs").select("*").order("created_at", { ascending: false }),
@@ -453,14 +457,20 @@ async function loadAll() {
   state.blocks = blocks.data;
   state.reactions = reactions.error ? [] : reactions.data;
   state.photoReactions = photoReactions.error ? [] : (photoReactions.data || []);
-  state.me = profiles.data.find((p) => p.id === user.id) ||
+  const publicRows = publicProfiles.error ? profiles.data : publicProfiles.data;
+  const fullById = new Map(profiles.data.map((p) => [p.id, p]));
+  state.me = fullById.get(user.id) ||
+    publicRows.find((p) => p.id === user.id) ||
     { id: user.id, email: user.email, display_name: user.email, factory: "", phone: "", role: "user" };
   if (!state.me.phone) {
     state.me.phone = user.user_metadata?.phone ||
       (String(user.email || "").endsWith("@phone.myline.app")
         ? user.email.split("@")[0] : "");
   }
-  state.people = profiles.data.filter((p) => p.id !== user.id);
+  // Admins get full rows merged in (ban moderation); others public only.
+  state.people = publicRows.filter((p) => p.id !== user.id)
+    .map((p) => fullById.has(p.id) && state.me.role === "admin"
+      ? { ...p, ...fullById.get(p.id) } : p);
   state.conversations = convs.data.map((c) => ({
     ...c,
     memberIds: members.data.filter((m) => m.conversation_id === c.id).map((m) => m.user_id),
@@ -1184,16 +1194,52 @@ function linkify(text) {
   return esc(text).replace(/(https?:\/\/[^\s<]+)/g,
     '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
 }
+
+/* Chat attachments live in the PRIVATE chat-files bucket.
+   messages.attachment_url stores the storage path (old rows: public URL).
+   Rendered elements carry data-att-path; hydrate swaps in signed URLs. */
+function attPath(url) {
+  if (!url || typeof url !== "string") return null;
+  const marker = "/chat-files/";
+  const i = url.indexOf(marker);
+  if (i >= 0) return decodeURIComponent(url.slice(i + marker.length).split("?")[0]);
+  if (/^(https?:|data:|blob:)/.test(url)) return null;
+  return url; // bare storage path
+}
+const signedCache = new Map();
+async function hydrateAttachments(root) {
+  if (state.demo || !sb) return;
+  const els = [...(root || document).querySelectorAll("[data-att-path]")];
+  const paths = [...new Set(els.map((e) => e.dataset.attPath).filter(Boolean))]
+    .filter((path) => !signedCache.has(path));
+  if (paths.length) {
+    const { data } = await sb.storage.from("chat-files")
+      .createSignedUrls(paths, 3600);
+    (data || []).forEach((r) => { if (r.signedUrl) signedCache.set(r.path, r.signedUrl); });
+  }
+  els.forEach((el) => {
+    const url = signedCache.get(el.dataset.attPath);
+    if (!url) return;
+    if (el.tagName === "A") el.href = url;
+    else if (el.dataset.viewPhoto !== undefined && el.tagName === "BUTTON") {
+      el.dataset.viewPhoto = url;
+      const img = el.querySelector("img"); if (img) img.src = url;
+    } else el.src = url;
+  });
+}
 function msgContentHtml(m) {
   if (m.unsent_at) return `<span class="unsent">${esc(t("unsentMsg"))}</span>`;
   let html = "";
+  const ap = attPath(m.attachment_url);
+  const attAttr = ap ? ` data-att-path="${esc(ap)}"` : "";
+  const attSrc = ap ? "" : esc(m.attachment_url || "");
   if (m.kind === "image" && m.attachment_url)
-    html += `<button type="button" class="att-img-btn" data-view-photo="${esc(m.attachment_url)}">` +
-      `<img class="att-img" src="${esc(m.attachment_url)}" alt="${esc(m.attachment_name || t("photoMsg"))}"></button>`;
+    html += `<button type="button" class="att-img-btn"${attAttr} data-view-photo="${attSrc}">` +
+      `<img class="att-img" src="${attSrc}" alt="${esc(m.attachment_name || t("photoMsg"))}"></button>`;
   else if (m.kind === "video" && m.attachment_url)
-    html += `<video class="att-video" src="${esc(m.attachment_url)}" controls playsinline></video>`;
+    html += `<video class="att-video"${attAttr} src="${attSrc}" controls playsinline></video>`;
   else if (m.kind === "file" && m.attachment_url)
-    html += `<a class="att-file" href="${esc(m.attachment_url)}" target="_blank" rel="noopener noreferrer" download>` +
+    html += `<a class="att-file"${attAttr} href="${attSrc || "#"}" target="_blank" rel="noopener noreferrer" download>` +
       `📎 ${esc(m.attachment_name || t("fileMsg"))}<span class="att-dl">${esc(t("download"))}</span></a>`;
   const body = (m.body || "").trim();
   const isFileName = m.attachment_url && body === (m.attachment_name || "");
@@ -1269,6 +1315,7 @@ function renderMessages() {
   }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`) + seenLabel(c, msgs);
   const list = $("messageList");
   list.scrollTop = list.scrollHeight;
+  hydrateAttachments(list);
 }
 
 /* Seen receipts: stamp my member row; the other side sees "မြင်ပြီ". */
@@ -1352,10 +1399,11 @@ async function sendAttachment(file) {
   }
   toast(t("uploading"));
   const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-80);
-  const path = state.me.id + "/" + Date.now() + "-" + safe;
+  const rand = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2));
+  const path = state.me.id + "/" + rand + "-" + safe;
   const up = await sb.storage.from("chat-files").upload(path, file);
   if (up.error) { toast(up.error.message); return; }
-  const url = sb.storage.from("chat-files").getPublicUrl(path).data.publicUrl;
+  const url = path; // private bucket: signed URL minted at render time
   const { data, error } = await sb.from("messages").insert({
     ...(window.ML_EXTRA ? window.ML_EXTRA() : {}),
     conversation_id: convId, sender_id: state.me.id, body: file.name, kind,
