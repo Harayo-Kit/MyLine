@@ -1350,14 +1350,19 @@ function openChatMenu() {
 /* ---------------- Chat actions ---------------- */
 async function openChat(convId) {
   state.openChatId = convId;
-  markRead(convId); markSeen(convId);
+  /* Unhide + focus FIRST, before any rendering: iOS Safari only opens
+     the keyboard when focus() happens immediately in the tap gesture
+     on a visible input. */
   $("chatView").classList.remove("hidden");
+  const _inp = $("messageInput");
+  try { _inp.focus({ preventScroll: true }); } catch (e) { _inp.focus(); }
+  try { _inp.click(); } catch (e) {}
+  markRead(convId); markSeen(convId);
   renderMessages();
   /* Focus synchronously, still inside the tap/click gesture and before
      any await — iOS Safari only opens the keyboard for focus() calls
      made during a user gesture, so focusing after loadMessages()
      would leave the keyboard closed. */
-  $("messageInput").focus({ preventScroll: true });
   await loadMessages(convId);
   if (state.openChatId !== convId) return;
   renderMessages(); renderChats();
