@@ -292,6 +292,11 @@ function msgPreview(m) {
   if (m.kind === "image") return "🖼 " + t("photoMsg");
   if (m.kind === "video") return "🎬 " + t("videoMsg");
   if (m.kind === "file") return "📎 " + (m.attachment_name || t("fileMsg"));
+  if (m.kind === "audio") return "🎤 " + t("voiceMsg");
+  if (m.kind === "sticker") return t("stickerMsg");
+  if (m.kind === "location") return "📍 " + t("locationMsg");
+  if (m.kind === "contact") return "👤 " + t("contactMsg");
+  if (m.kind === "system") return m.body || "";
   return m.body || "";
 }
 function convSub(c) {
@@ -775,7 +780,8 @@ function personCard(p) {
         aria-label="${esc(t("viewProfile"))}: ${esc(displayName(p))}">
         ${avatar}
         <span class="row-main">
-          <span class="row-name">${esc(displayName(p))}</span>
+          <span class="row-name">${esc(displayName(p))}${window.ML_ONLINE && window.ML_ONLINE(p) ? ' <span class="online-dot" title="online"></span>' : ""}</span>
+          ${p.username ? `<span class="row-sub username-label">${esc(p.username)}</span>` : ""}
           <span class="row-sub">${esc(sub)}</span>
           ${p.looking_for ? `<span class="looking-for">${esc(LOOKING_FOR()[p.looking_for] || "")}</span>` : ""}
           ${p.bio ? `<span class="person-bio">${esc(p.bio)}</span>` : ""}
@@ -865,7 +871,7 @@ function renderPeople() {
   badge.classList.toggle("hidden", !incoming);
 
   let rows = state.people.filter((p) => !isBlocked(p.id)).filter((p) => !q ||
-    [displayName(p), p.factory, p.area].join(" ").toLowerCase().includes(q));
+    [displayName(p), p.factory, p.area, p.username ? "@" + p.username : ""].join(" ").toLowerCase().includes(q));
   if (state.peopleFilter === "female" || state.peopleFilter === "male")
     rows = rows.filter((p) => p.gender === state.peopleFilter);
   let head = "";
@@ -1040,6 +1046,11 @@ function renderProfile() {
   $("profileHeroName").textContent = displayName(state.me);
   updateProfilePhotoPreview(state.me.photo_url || "");
   renderAvatarPickers();
+  if ($("profileUsername")) $("profileUsername").value = state.me.username || "";
+  if ($("privacyHideLastSeen")) $("privacyHideLastSeen").checked = !!state.me.hide_last_seen;
+  if ($("privacyHideOnline")) $("privacyHideOnline").checked = !!state.me.hide_online;
+  if ($("privacyDisableSeen")) $("privacyDisableSeen").checked = !!state.me.read_receipts_off;
+  if ($("privacyNotifSound")) $("privacyNotifSound").checked = state.me.notif_sound !== false;
   $("profileRole").textContent =
     (state.me.email || "") + " · " + (state.me.role === "admin" ? "Admin" : "User");
 }
@@ -1217,6 +1228,7 @@ function renderMessages() {
 /* Seen receipts: stamp my member row; the other side sees "မြင်ပြီ". */
 let lastSeenSent = 0;
 async function markSeen(convId) {
+  if (state.me?.read_receipts_off) return;
   const c = convById(convId); if (!c) return;
   const nowIso = new Date().toISOString();
   const row = myMemberRow(c); if (row) row.last_read_at = nowIso;
@@ -1275,12 +1287,14 @@ async function sendAttachment(file) {
   const convId = state.openChatId; if (!convId || !file) return;
   if (file.size > 25 * 1024 * 1024) { toast(t("fileTooLarge")); return; }
   const kind = file.type.startsWith("image/") ? "image"
-    : file.type.startsWith("video/") ? "video" : "file";
+    : file.type.startsWith("video/") ? "video"
+    : file.type.startsWith("audio/") ? "audio" : "file";
   if (state.demo) {
     const url = await new Promise((res) => {
       const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file);
     });
     (state.messages[convId] ||= []).push({
+      ...(window.ML_EXTRA ? window.ML_EXTRA() : {}),
       id: "m" + Date.now(), sender_id: state.me.id, body: file.name, kind,
       attachment_url: url, attachment_name: file.name,
       created_at: new Date().toISOString() });
@@ -1293,6 +1307,7 @@ async function sendAttachment(file) {
   if (up.error) { toast(up.error.message); return; }
   const url = sb.storage.from("chat-files").getPublicUrl(path).data.publicUrl;
   const { data, error } = await sb.from("messages").insert({
+    ...(window.ML_EXTRA ? window.ML_EXTRA() : {}),
     conversation_id: convId, sender_id: state.me.id, body: file.name, kind,
     attachment_url: url, attachment_name: file.name, attachment_size: file.size
   }).select().single();
@@ -1406,9 +1421,11 @@ async function startDirectChat(personId) {
 
 async function sendMessage(body) {
   const convId = state.openChatId; if (!convId || !body.trim()) return;
+  if (convId === "ai-bot" && window.ML_AI) { window.ML_AI(body.trim()); return; }
+  const extra = window.ML_EXTRA ? window.ML_EXTRA() : {};
   if (state.demo) {
     const list = (state.messages[convId] ||= []);
-    list.push({ id: "m" + Date.now(), sender_id: state.me.id, body: body.trim(),
+    list.push({ ...extra, id: "m" + Date.now(), sender_id: state.me.id, body: body.trim(),
                 created_at: new Date().toISOString() });
     refreshLastMessages(); renderMessages(); renderChats();
     // Fake auto-reply so the demo feels alive.
@@ -1425,7 +1442,7 @@ async function sendMessage(body) {
     return;
   }
   const { data, error } = await sb.from("messages")
-    .insert({ conversation_id: convId, sender_id: state.me.id, body: body.trim() })
+    .insert({ ...extra, conversation_id: convId, sender_id: state.me.id, body: body.trim() })
     .select().single();
   if (error) { toast(error.message); return; }
   const list = (state.messages[convId] ||= []);
@@ -1934,6 +1951,18 @@ $("profileForm").addEventListener("submit", async (e) => {
     bio: $("profileBio").value.trim(),
     photo_url: $("profilePhoto").value.trim()
   };
+  if ($("profileUsername")) {
+    const un = $("profileUsername").value.trim().toLowerCase().replace(/^@/, "");
+    if (un && !/^[a-z0-9_]{3,20}$/.test(un)) { $("profileMsg").textContent = t("usernameInvalid"); return; }
+    if (un && state.people.some((p) => p.username === un)) { $("profileMsg").textContent = t("usernameTaken"); return; }
+    patch.username = un || null;
+  }
+  if ($("privacyHideLastSeen")) {
+    patch.hide_last_seen = $("privacyHideLastSeen").checked;
+    patch.hide_online = $("privacyHideOnline").checked;
+    patch.read_receipts_off = $("privacyDisableSeen").checked;
+    patch.notif_sound = $("privacyNotifSound").checked;
+  }
   if (patch.age != null && (patch.age < 18 || patch.age > 100)) {
     $("profileMsg").textContent = t("ageGateProfile"); return;
   }

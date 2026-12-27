@@ -160,3 +160,16 @@ whole `supabase/schema.sql`): message kind/attachment/unsent/pinned
 columns, member nickname + last_read_at, message_reactions table with
 RLS, and the public-read `chat-files` storage bucket (25 MB).
 Attachment links are public URLs — do not send sensitive files.
+
+## Features upgrade (2026-12-27)
+Emoji/stickers, voice messages, reply/forward/edit, typing indicator,
+location/contact sharing, audio rendering, online/last-seen, @username + QR,
+privacy settings (hide last seen/online, disable seen, notification sound),
+in-app message/call notifications, message search, disappearing messages,
+message translation (MyMemory free API), chat backup export, Stories (24h),
+Channels, rule-based MyLine AI helper, call history/duration/missed +
+camera/speaker toggles, and an admin panel (stats, reports, ban/unban).
+Run `supabase/features-upgrade.sql` once (also appended to
+`supabase/chat-upgrade.sql` and `supabase/schema.sql`).
+Not yet: real push notifications (needs native/Play Store), true E2E
+encryption, group video call (needs SFU), two-step verification.
