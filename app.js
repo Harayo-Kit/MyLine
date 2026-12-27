@@ -1,0 +1,950 @@
+"use strict";
+/* MyLine — static app, Supabase backend, demo mode when unconfigured.
+   Audience: Myanmar workers in Thailand. Burmese-first UI. */
+
+const t = window.I18N.t;
+const cfg = window.APP_CONFIG || {};
+const CONFIGURED = cfg.supabaseUrl && !cfg.supabaseUrl.includes("YOUR_") &&
+                   cfg.supabaseAnonKey && !cfg.supabaseAnonKey.includes("YOUR_");
+const sb = CONFIGURED && window.supabase
+  ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
+
+const state = {
+  demo: !CONFIGURED,
+  me: null,            // {id,email,display_name,factory,phone,role}
+  people: [],          // profiles (excluding me)
+  conversations: [],   // {id,is_group,title,memberIds:[],lastMessage,lastAt}
+  messages: {},        // conversationId -> [messages]
+  jobs: [],
+  friendships: [],     // {requester_id,addressee_id,status,created_at}
+  likes: [],           // {liker_id,liked_id,created_at}
+  blocks: [],          // {blocker_id,blocked_id}
+  peopleFilter: "all", // all | nearby | friends
+  tab: "chats",
+  openChatId: null,
+  realtimeChannel: null,
+  pollTimer: null
+};
+
+const $ = (id) => document.getElementById(id);
+
+/* Logo is embedded base64 in logo.js (binary cannot be pushed to GitHub). */
+if (window.MYLINE_LOGO) {
+  document.querySelectorAll("img[data-logo]").forEach((img) => { img.src = window.MYLINE_LOGO; });
+  const fav = $("faviconLink"); if (fav) fav.href = window.MYLINE_LOGO;
+  const touch = $("appleTouchIcon"); if (touch) touch.href = window.MYLINE_LOGO;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const initial = (name) => (String(name || "?").trim()[0] || "?").toUpperCase();
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  setTimeout(() => t.classList.add("hidden"), 2800);
+}
+function fmtTime(iso) {
+  const d = new Date(iso); if (isNaN(d)) return "";
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return sameDay ? hm : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + hm;
+}
+const personById = (id) =>
+  id === state.me?.id ? state.me : state.people.find((p) => p.id === id);
+const convById = (id) => state.conversations.find((c) => c.id === id);
+
+function convTitle(c) {
+  if (c.is_group) return c.title || t("groupFallback");
+  const other = c.memberIds.find((id) => id !== state.me.id);
+  return personById(other)?.display_name || "Chat";
+}
+function convSub(c) {
+  if (c.is_group) return t("members", { n: c.memberIds.length });
+  const other = c.memberIds.find((id) => id !== state.me.id);
+  return personById(other)?.factory || "";
+}
+
+/* ---------------- Demo data: clearly fake, no real people ---------------- */
+function demoData() {
+  const now = Date.now(), min = 60000;
+  state.me = { id: "me", email: "demo@example.com", display_name: "မောင် (Demo)",
+               factory: "Demo Factory", phone: "", role: "admin",
+               area: "Rayong", lat: 12.68, lng: 101.28, share_location: true,
+               gender: "male", age: 29, bio: "မင်္ဂလာပါ (Demo)", looking_for: "both", photo_url: "" };
+  state.people = [
+    { id: "p1", display_name: "အောင်အောင်", factory: "ESTIVAL", phone: "", role: "user",
+      area: "Rayong", lat: 12.70, lng: 101.30, share_location: true, gender:"male",age:27,bio:"ESTIVAL မှာ လုပ်တယ်၊ ဘောလုံးကန်ရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
+    { id: "p2", display_name: "မေမေ", factory: "HAIER", phone: "", role: "user",
+      area: "Rayong", lat: 12.75, lng: 101.20, share_location: true, gender:"female",age:24,bio:"သီချင်းဆိုရတာ ကြိုက်တယ်၊ Rayong မှာ နေတယ်",looking_for:"partner",photo_url:"" },
+    { id: "p3", display_name: "ကိုကို", factory: "ESTIVAL", phone: "", role: "user",
+      area: "Rayong", lat: null, lng: null, share_location: false, gender:"male",age:30,bio:"အလုပ်ကြိုးစားတယ်၊ သူငယ်ချင်းအသစ် လိုချင်တယ်",looking_for:"friends",photo_url:"" },
+    { id: "p4", display_name: "သီတာ", factory: "Richmat", phone: "", role: "user",
+      area: "Chonburi", lat: 13.36, lng: 100.98, share_location: true, gender:"female",age:25,bio:"Chonburi မှာ နေတယ်၊ ခရီးသွားရတာ ကြိုက်တယ်",looking_for:"both",photo_url:"" },
+    { id: "p5", display_name: "ဇော်ဇော်", factory: "TMA (519)", phone: "", role: "user",
+      area: "Bangkok", lat: 13.76, lng: 100.50, share_location: true, gender:"male",age:28,bio:"Bangkok မှာ နေတယ်၊ ဟင်းချက်ရတာ ကြိုက်တယ်",looking_for:"friends",photo_url:"" }
+  ];
+  state.friendships = [
+    { requester_id: "me", addressee_id: "p2", status: "accepted",
+      created_at: new Date(now - 7 * 24 * 60 * min).toISOString() },
+    { requester_id: "p4", addressee_id: "me", status: "pending",
+      created_at: new Date(now - 60 * min).toISOString() }
+  ];
+  state.likes = [
+    // သီတာ already liked the demo user: like her back to see a match.
+    { liker_id: "p4", liked_id: "me",
+      created_at: new Date(now - 50 * min).toISOString() }
+  ];
+  state.blocks = [];
+  state.jobs = [
+    { id: "j1", poster_id: "p1", title: "ထုတ်လုပ်ရေး ဝန်ထမ်း (ကျား/မ)",
+      company: "ESTIVAL (Demo)", area: "Rayong", salary: "တစ်ရက် ၄၀၀ ဘတ် + OT",
+      phone: "08x-xxx-xxxx", description: "အသက် ၁၈–၄၀၊ စာရွက်စာတမ်း အပြည့်အစုံ ရှိရမည်။ (Demo)",
+      created_at: new Date(now - 3 * 60 * min).toISOString() },
+    { id: "j2", poster_id: "p5", title: "ဂိုဒေါင် ပစ္စည်းထုပ် ဝန်ထမ်း",
+      company: "Demo Warehouse", area: "Chonburi", salary: "တစ်လ ၁၂,၀၀၀ ဘတ်",
+      phone: "08x-xxx-xxxx", description: "နေ့ဆိုင်း / ညဆိုင်း ရွေးလို့ရသည်။ (Demo)",
+      created_at: new Date(now - 26 * 60 * min).toISOString() },
+    { id: "j3", poster_id: "p2", title: "အစားအသောက် စက်ရုံ ဝန်ထမ်း",
+      company: "Demo Foods", area: "Rayong", salary: "တစ်ရက် ၃၈၀ ဘတ်",
+      phone: "08x-xxx-xxxx", description: "အဆောင်နှင့် ကား စီစဉ်ပေးသည်။ (Demo)",
+      created_at: new Date(now - 2 * 24 * 60 * min).toISOString() }
+  ];
+  state.conversations = [
+    { id: "c1", is_group: false, title: "", memberIds: ["me", "p1"] },
+    { id: "c2", is_group: true, title: "ESTIVAL အဖွဲ့", memberIds: ["me", "p1", "p3", "p5"] },
+    { id: "c3", is_group: false, title: "", memberIds: ["me", "p2"] }
+  ];
+  state.messages = {
+    c1: [
+      { id: "m1", sender_id: "p1", body: "မင်္ဂလာပါ၊ ဒီနေ့ အလုပ်ဆင်းပြီလား", created_at: new Date(now - 42 * min).toISOString() },
+      { id: "m2", sender_id: "me", body: "ဆင်းပြီ၊ အခန်းပြန်ရောက်နေပြီ", created_at: new Date(now - 40 * min).toISOString() },
+      { id: "m3", sender_id: "p1", body: "မနက်ဖြန် OT ရှိတယ်လို့ ကြားတယ်", created_at: new Date(now - 38 * min).toISOString() }
+    ],
+    c2: [
+      { id: "m4", sender_id: "p3", body: "အားလုံးပဲ မင်္ဂလာပါ", created_at: new Date(now - 180 * min).toISOString() },
+      { id: "m5", sender_id: "p5", body: "လစာ ဒီလ ၂၅ ရက်နေ့ ထွက်မယ်တဲ့", created_at: new Date(now - 175 * min).toISOString() },
+      { id: "m6", sender_id: "me", body: "ကျေးဇူးပါ၊ သိရတာ ကောင်းတယ်", created_at: new Date(now - 170 * min).toISOString() }
+    ],
+    c3: [
+      { id: "m7", sender_id: "p2", body: "စာအုပ် သက်တမ်းတိုးဖို့ ဘာတွေ လိုလဲ သိလား", created_at: new Date(now - 26 * 60 * min).toISOString() }
+    ]
+  };
+  refreshLastMessages();
+}
+function refreshLastMessages() {
+  for (const c of state.conversations) {
+    const msgs = state.messages[c.id] || [];
+    const last = msgs[msgs.length - 1];
+    c.lastMessage = last ? last.body : "";
+    c.lastAt = last ? last.created_at : null;
+  }
+  state.conversations.sort((a, b) =>
+    String(b.lastAt || "").localeCompare(String(a.lastAt || "")));
+}
+
+/* ---------------- Data loading (live) ---------------- */
+async function loadAll() {
+  if (state.demo) { demoData(); return; }
+  const { data: { user } } = await sb.auth.getUser();
+  const [profiles, convs, members, jobs, friendships, likes, blocks] = await Promise.all([
+    sb.from("profiles").select("*").order("display_name"),
+    sb.from("conversations").select("*"),
+    sb.from("conversation_members").select("*"),
+    sb.from("jobs").select("*").order("created_at", { ascending: false }),
+    sb.from("friendships").select("*"),
+    sb.from("likes").select("*"),
+    sb.from("blocks").select("*")
+  ]);
+  for (const r of [profiles, convs, members, jobs, friendships, likes, blocks])
+    if (r.error) throw r.error;
+  state.jobs = jobs.data;
+  state.friendships = friendships.data;
+  state.likes = likes.data;
+  state.blocks = blocks.data;
+  state.me = profiles.data.find((p) => p.id === user.id) ||
+    { id: user.id, email: user.email, display_name: user.email, factory: "", phone: "", role: "user" };
+  if (!state.me.phone) {
+    state.me.phone = user.user_metadata?.phone ||
+      (String(user.email || "").endsWith("@phone.myline.app")
+        ? user.email.split("@")[0] : "");
+  }
+  state.people = profiles.data.filter((p) => p.id !== user.id);
+  state.conversations = convs.data.map((c) => ({
+    ...c,
+    memberIds: members.data.filter((m) => m.conversation_id === c.id).map((m) => m.user_id)
+  }));
+  // Latest message per conversation for the chat list.
+  state.messages = {};
+  if (state.conversations.length) {
+    const { data: msgs, error } = await sb.from("messages").select("*")
+      .order("created_at", { ascending: true }).limit(500);
+    if (error) throw error;
+    for (const m of msgs) (state.messages[m.conversation_id] ||= []).push(m);
+  }
+  refreshLastMessages();
+}
+
+async function loadMessages(convId) {
+  if (state.demo) return;
+  const { data, error } = await sb.from("messages").select("*")
+    .eq("conversation_id", convId).order("created_at", { ascending: true }).limit(300);
+  if (error) { toast(error.message); return; }
+  state.messages[convId] = data;
+  refreshLastMessages();
+}
+
+/* Realtime when configured; polling fallback every 8s while a chat is open. */
+function subscribeRealtime() {
+  if (state.demo || state.realtimeChannel) return;
+  state.realtimeChannel = sb.channel("messages-all")
+    .on("postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const m = payload.new;
+          const list = (state.messages[m.conversation_id] ||= []);
+          if (!list.some((x) => x.id === m.id)) list.push(m);
+          refreshLastMessages();
+          renderChats();
+          if (state.openChatId === m.conversation_id) renderMessages();
+        })
+    .subscribe();
+}
+function startPolling() {
+  stopPolling();
+  if (state.demo) return;
+  state.pollTimer = setInterval(async () => {
+    if (!state.openChatId) return;
+    const before = (state.messages[state.openChatId] || []).length;
+    await loadMessages(state.openChatId);
+    if ((state.messages[state.openChatId] || []).length !== before) {
+      renderMessages(); renderChats();
+    }
+  }, 8000);
+}
+function stopPolling() { if (state.pollTimer) clearInterval(state.pollTimer); state.pollTimer = null; }
+
+/* ---------------- Rendering ---------------- */
+function render() {
+  $("demoBanner").classList.toggle("hidden", !state.demo);
+  $("logoutBtn").classList.toggle("hidden", state.demo);
+  $("meLine").textContent = state.me
+    ? state.me.display_name + (state.me.factory ? " · " + state.me.factory : "") : "";
+  document.querySelectorAll(".tabbar .tab").forEach((el) =>
+    el.classList.toggle("active", el.dataset.tab === state.tab));
+  for (const t of ["chats", "people", "jobs", "profile"])
+    $("tab-" + t).classList.toggle("hidden", state.tab !== t);
+  renderChats(); renderPeople(); renderJobs(); renderProfile();
+}
+
+const blockedIds = () => new Set(state.blocks
+  .filter((b) => b.blocker_id === state.me.id).map((b) => b.blocked_id));
+const isBlocked = (id) => blockedIds().has(id);
+const iLiked = (id) => state.likes.some((l) => l.liker_id === state.me.id && l.liked_id === id);
+const likedMe = (id) => state.likes.some((l) => l.liker_id === id && l.liked_id === state.me.id);
+const isMatch = (id) => iLiked(id) && likedMe(id);
+const LOOKING_FOR = () => ({ friends: t("lfFriends"), partner: t("lfPartner"), both: t("lfBoth") });
+
+function renderChats() {
+  const visible = state.conversations.filter((c) =>
+    !c.memberIds.some((id) => id !== state.me.id && isBlocked(id)));
+  $("chatList").innerHTML = visible.length
+    ? visible.map((c) => `
+      <button class="row" data-chat="${c.id}">
+        <span class="avatar ${c.is_group ? "group" : ""}">${esc(initial(convTitle(c)))}</span>
+        <span class="row-main">
+          <span class="row-name">${esc(convTitle(c))}</span>
+          <span class="row-sub">${esc(c.lastMessage || convSub(c))}</span>
+        </span>
+        <span class="row-time">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
+      </button>`).join("")
+    : `<div class="empty">${t("chatsEmpty")}</div>`;
+  document.querySelectorAll("[data-chat]").forEach((el) =>
+    el.addEventListener("click", () => openChat(el.dataset.chat)));
+}
+
+function distanceKm(a, b) {
+  if (!a?.share_location || !b?.share_location ||
+      a.lat == null || a.lng == null || b.lat == null || b.lng == null) return null;
+  const R = 6371, rad = (x) => x * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const sameArea = (a, b) => !!a?.area && !!b?.area &&
+  a.area.trim().toLowerCase() === b.area.trim().toLowerCase();
+
+function friendshipWith(personId) {
+  return state.friendships.find((f) =>
+    (f.requester_id === state.me.id && f.addressee_id === personId) ||
+    (f.requester_id === personId && f.addressee_id === state.me.id)) || null;
+}
+const incomingRequests = () => state.friendships.filter((f) =>
+  f.addressee_id === state.me.id && f.status === "pending");
+
+function friendButtons(p) {
+  const f = friendshipWith(p.id);
+  if (!f) return `<button class="btn btn-small" data-friend-add="${p.id}">${t("friendAdd")}</button>`;
+  if (f.status === "accepted")
+    return `<span class="friend-tag">${t("friendTag")}</span>
+            <button class="btn btn-small btn-ghost" data-friend-remove="${p.id}">${t("friendRemove")}</button>`;
+  if (f.requester_id === state.me.id)
+    return `<span class="friend-tag pending">${t("friendPending")}</span>
+            <button class="btn btn-small btn-ghost" data-friend-remove="${p.id}">${t("friendCancel")}</button>`;
+  return `<button class="btn btn-small btn-primary" data-friend-accept="${p.id}">${t("friendAccept")}</button>
+          <button class="btn btn-small btn-ghost" data-friend-remove="${p.id}">${t("friendDecline")}</button>`;
+}
+
+function personCard(p) {
+  const km = distanceKm(state.me, p);
+  const sub = [p.age ? t("yearsOld", { n: p.age }) : "", p.factory, p.area,
+    km != null ? t("distance", { n: km < 1 ? km.toFixed(1) : Math.round(km) }) : ""]
+    .filter(Boolean).join(" · ");
+  const avatar = p.photo_url
+    ? `<img class="avatar avatar-photo" src="${esc(p.photo_url)}" alt="">`
+    : `<span class="avatar">${esc(initial(p.display_name))}</span>`;
+  const likeBtn = isMatch(p.id)
+    ? `<span class="friend-tag match-tag">${t("matchTag")}</span>`
+    : iLiked(p.id)
+    ? `<button class="btn btn-small like-btn liked" data-like="${p.id}">${t("liked")}</button>`
+    : `<button class="btn btn-small like-btn" data-like="${p.id}">${t("like")}</button>`;
+  return `<div class="row person-row">
+    ${avatar}
+    <span class="row-main">
+      <span class="row-name">${esc(p.display_name)}</span>
+      <span class="row-sub">${esc(sub)}</span>
+      ${p.looking_for ? `<span class="looking-for">${esc(LOOKING_FOR()[p.looking_for] || "")}</span>` : ""}
+      ${p.bio ? `<span class="person-bio">${esc(p.bio)}</span>` : ""}
+      <span class="person-actions">
+        <button class="btn btn-small btn-primary" data-person="${p.id}">${t("chatBtn")}</button>
+        ${likeBtn}
+        ${friendButtons(p)}
+      </span>
+      <span class="person-actions safety-actions">
+        <button class="btn btn-small btn-ghost" data-block="${p.id}">${t("block")}</button>
+        <button class="btn btn-small btn-ghost" data-report="${p.id}">${t("report")}</button>
+      </span>
+    </span>
+  </div>`;
+}
+
+async function likeAction(personId) {
+  const person = personById(personId);
+  if (iLiked(personId)) { // tap again = unlike
+    if (state.demo) {
+      state.likes = state.likes.filter((l) =>
+        !(l.liker_id === state.me.id && l.liked_id === personId));
+      renderPeople(); return;
+    }
+    const { error } = await sb.from("likes").delete()
+      .eq("liker_id", state.me.id).eq("liked_id", personId);
+    if (error) { toast(error.message); return; }
+    await loadAll(); renderPeople(); return;
+  }
+  if (state.demo) {
+    state.likes.push({ liker_id: state.me.id, liked_id: personId,
+      created_at: new Date().toISOString() });
+  } else {
+    const { error } = await sb.from("likes")
+      .insert({ liker_id: state.me.id, liked_id: personId });
+    if (error) { toast(error.message); return; }
+    await loadAll();
+  }
+  renderPeople();
+  if (isMatch(personId)) {
+    openModal(t("matchTitle"), `
+      <div class="match-box">
+        <div class="match-heart">♥</div>
+        <p>${t("matchBody", { name: esc(person?.display_name || "") })}</p>
+        <button id="matchChat" class="btn btn-primary btn-big">${t("matchChat")}</button>
+      </div>`);
+    $("matchChat").addEventListener("click", () => {
+      closeModal(); startDirectChat(personId);
+    });
+  } else toast(t("likeSent"));
+}
+
+async function blockAction(personId) {
+  const person = personById(personId);
+  if (state.demo) {
+    state.blocks.push({ blocker_id: state.me.id, blocked_id: personId });
+    render(); toast(t("blockedToast", { name: person?.display_name || "" }) + " (Demo)"); return;
+  }
+  const { error } = await sb.from("blocks")
+    .insert({ blocker_id: state.me.id, blocked_id: personId });
+  if (error) { toast(error.message); return; }
+  await loadAll(); render();
+  toast(t("blockedToast", { name: person?.display_name || "" }));
+}
+
+function reportAction(personId) {
+  const person = personById(personId);
+  openModal(t("reportTitle"), `
+    <p class="meta">${esc(t("reportAbout", { name: person?.display_name || "" }))}</p>
+    <label>${t("reportReasonLabel")}
+      <textarea id="reportReason" rows="4" placeholder="${esc(t("reportReasonPh"))}"></textarea>
+    </label>
+    <button id="reportSend" class="btn btn-primary btn-big">${t("reportSend")}</button>
+    <p id="reportError" class="error"></p>`);
+  $("reportSend").addEventListener("click", async () => {
+    const reason = $("reportReason").value.trim();
+    if (state.demo) { closeModal(); toast(t("reportDone") + " (Demo)"); return; }
+    const { error } = await sb.from("reports").insert(
+      { reporter_id: state.me.id, reported_id: personId, reason });
+    if (error) { $("reportError").textContent = error.message; return; }
+    closeModal(); toast(t("reportDone"));
+  });
+}
+
+function renderPeople() {
+  const q = ($("peopleSearch").value || "").trim().toLowerCase();
+  document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
+    el.classList.toggle("active", el.dataset.filter === state.peopleFilter));
+  const badge = $("friendReqBadge");
+  const incoming = incomingRequests().length;
+  badge.textContent = incoming || "";
+  badge.classList.toggle("hidden", !incoming);
+
+  let rows = state.people.filter((p) => !isBlocked(p.id)).filter((p) => !q ||
+    [p.display_name, p.factory, p.area].join(" ").toLowerCase().includes(q));
+  if (state.peopleFilter === "female" || state.peopleFilter === "male")
+    rows = rows.filter((p) => p.gender === state.peopleFilter);
+  let head = "";
+  if (state.peopleFilter === "nearby") {
+    rows = rows
+      .map((p) => ({ p, km: distanceKm(state.me, p), same: sameArea(state.me, p) }))
+      .filter((x) => x.same || (x.km != null && x.km <= 50))
+      .sort((a, b) => (b.same - a.same) ||
+        ((a.km ?? 1e9) - (b.km ?? 1e9)))
+      .map((x) => x.p);
+    if (!state.me.area && !state.me.share_location)
+      head = `<div class="empty">${t("nearbyHint")}</div>`;
+  } else if (state.peopleFilter === "friends") {
+    const reqs = incomingRequests()
+      .map((f) => personById(f.requester_id)).filter(Boolean);
+    if (reqs.length)
+      head = `<h3 class="section-title">${t("friendRequests", { n: reqs.length })}</h3>` +
+        reqs.map(personCard).join("") +
+        `<h3 class="section-title">${t("friendsTitle")}</h3>`;
+    rows = rows.filter((p) => friendshipWith(p.id)?.status === "accepted");
+  }
+  $("peopleList").innerHTML = head + (rows.length
+    ? rows.map(personCard).join("")
+    : `<div class="empty">${state.peopleFilter === "friends"
+        ? t("friendsEmpty")
+        : state.peopleFilter === "nearby"
+        ? t("nearbyEmpty")
+        : t("peopleEmpty")}</div>`);
+  document.querySelectorAll("[data-person]").forEach((el) =>
+    el.addEventListener("click", () => startDirectChat(el.dataset.person)));
+  document.querySelectorAll("[data-friend-add]").forEach((el) =>
+    el.addEventListener("click", () => friendAction("add", el.dataset.friendAdd)));
+  document.querySelectorAll("[data-friend-accept]").forEach((el) =>
+    el.addEventListener("click", () => friendAction("accept", el.dataset.friendAccept)));
+  document.querySelectorAll("[data-friend-remove]").forEach((el) =>
+    el.addEventListener("click", () => friendAction("remove", el.dataset.friendRemove)));
+  document.querySelectorAll("[data-like]").forEach((el) =>
+    el.addEventListener("click", () => likeAction(el.dataset.like)));
+  document.querySelectorAll("[data-block]").forEach((el) =>
+    el.addEventListener("click", () => blockAction(el.dataset.block)));
+  document.querySelectorAll("[data-report]").forEach((el) =>
+    el.addEventListener("click", () => reportAction(el.dataset.report)));
+}
+
+async function friendAction(action, personId) {
+  const f = friendshipWith(personId);
+  if (state.demo) {
+    if (action === "add")
+      state.friendships.push({ requester_id: state.me.id, addressee_id: personId,
+        status: "pending", created_at: new Date().toISOString() });
+    else if (action === "accept" && f) f.status = "accepted";
+    else if (action === "remove" && f)
+      state.friendships = state.friendships.filter((x) => x !== f);
+    renderPeople();
+    toast((action === "add" ? t("friendReqSent")
+      : action === "accept" ? t("friendNow") : t("removed")) + " (Demo)");
+    return;
+  }
+  let error = null;
+  if (action === "add")
+    ({ error } = await sb.from("friendships")
+      .insert({ requester_id: state.me.id, addressee_id: personId }));
+  else if (action === "accept" && f)
+    ({ error } = await sb.from("friendships").update({ status: "accepted" })
+      .eq("requester_id", f.requester_id).eq("addressee_id", f.addressee_id));
+  else if (action === "remove" && f)
+    ({ error } = await sb.from("friendships").delete()
+      .eq("requester_id", f.requester_id).eq("addressee_id", f.addressee_id));
+  if (error) { toast(error.message); return; }
+  await loadAll(); renderPeople();
+  toast(action === "add" ? t("friendReqSent")
+    : action === "accept" ? t("friendNow") : t("removed"));
+}
+
+/* ---------------- Jobs ---------------- */
+function renderJobs() {
+  $("jobList").innerHTML = state.jobs.length
+    ? state.jobs.map((j) => {
+        const poster = personById(j.poster_id);
+        const mine = j.poster_id === state.me.id;
+        const canDelete = mine || state.me.role === "admin";
+        return `<article class="job-card">
+          <div class="job-head">
+            <h3>${esc(j.title)}</h3>
+            <span class="row-time">${esc(fmtTime(j.created_at))}</span>
+          </div>
+          <p class="job-meta">${esc([j.company, j.area].filter(Boolean).join(" · "))}</p>
+          ${j.salary ? `<p class="job-salary">${esc(t("salaryLabel", { salary: j.salary }))}</p>` : ""}
+          ${j.description ? `<p class="job-desc">${esc(j.description)}</p>` : ""}
+          <p class="meta">${esc(t("postedBy", { name: poster?.display_name || "—" }))}</p>
+          <div class="person-actions">
+            ${!mine && poster ? `<button class="btn btn-small btn-primary" data-job-chat="${j.poster_id}">${t("jobChatAsk")}</button>` : ""}
+            ${j.phone ? `<a class="btn btn-small" href="tel:${esc(j.phone.replace(/[^0-9+]/g, ""))}">${esc(t("jobPhone", { phone: j.phone }))}</a>` : ""}
+            ${canDelete ? `<button class="btn btn-small btn-ghost danger" data-job-delete="${j.id}">${t("delete")}</button>` : ""}
+          </div>
+        </article>`;
+      }).join("")
+    : `<div class="empty">${t("jobsEmpty")}</div>`;
+  document.querySelectorAll("[data-job-chat]").forEach((el) =>
+    el.addEventListener("click", () => startDirectChat(el.dataset.jobChat)));
+  document.querySelectorAll("[data-job-delete]").forEach((el) =>
+    el.addEventListener("click", () => deleteJob(el.dataset.jobDelete)));
+}
+
+async function deleteJob(jobId) {
+  if (state.demo) {
+    state.jobs = state.jobs.filter((j) => j.id !== jobId);
+    renderJobs(); toast(t("deleted") + " (Demo)"); return;
+  }
+  const { error } = await sb.from("jobs").delete().eq("id", jobId);
+  if (error) { toast(error.message); return; }
+  await loadAll(); renderJobs(); toast(t("deleted"));
+}
+
+function openJobForm() {
+  openModal(t("jobFormTitle"), `
+    <label>${t("jobTitleLabel")}
+      <input type="text" id="jobTitle" placeholder="${esc(t("jobTitlePh"))}"></label>
+    <label>${t("jobCompanyLabel")}
+      <input type="text" id="jobCompany" placeholder="${esc(t("jobCompanyPh"))}"></label>
+    <label>${t("jobAreaLabel")}
+      <input type="text" id="jobArea" placeholder="${esc(t("jobAreaPh"))}"></label>
+    <label>${t("jobSalaryLabel")}
+      <input type="text" id="jobSalary" placeholder="${esc(t("jobSalaryPh"))}"></label>
+    <label>${t("jobPhoneLabel")}
+      <input type="tel" id="jobPhone" placeholder="08x-xxx-xxxx"></label>
+    <label>${t("jobDescLabel")}
+      <textarea id="jobDesc" rows="4" placeholder="${esc(t("jobDescPh"))}"></textarea></label>
+    <button id="jobCreate" class="btn btn-primary btn-big">${t("jobPost")}</button>
+    <p id="jobError" class="error"></p>`);
+  $("jobCreate").addEventListener("click", async () => {
+    const job = {
+      title: $("jobTitle").value.trim(),
+      company: $("jobCompany").value.trim(),
+      area: $("jobArea").value.trim(),
+      salary: $("jobSalary").value.trim(),
+      phone: $("jobPhone").value.trim(),
+      description: $("jobDesc").value.trim()
+    };
+    if (!job.title) { $("jobError").textContent = t("jobTitleRequired"); return; }
+    if (state.demo) {
+      state.jobs.unshift({ id: "j" + Date.now(), poster_id: state.me.id, ...job,
+        created_at: new Date().toISOString() });
+      closeModal(); renderJobs(); toast(t("jobPosted") + " (Demo)"); return;
+    }
+    const { error } = await sb.from("jobs")
+      .insert({ poster_id: state.me.id, ...job });
+    if (error) { $("jobError").textContent = error.message; return; }
+    await loadAll(); closeModal(); renderJobs(); toast(t("jobPosted"));
+  });
+}
+
+function renderProfile() {
+  if (!state.me) return;
+  if (document.activeElement?.closest("#profileForm")) return;
+  $("profileName").value = state.me.display_name || "";
+  $("profileFactory").value = state.me.factory || "";
+  $("profilePhone").value = state.me.phone || "";
+  $("profileArea").value = state.me.area || "";
+  $("profileShareLocation").checked = !!state.me.share_location;
+  $("locationStatus").textContent = state.me.share_location && state.me.lat != null
+    ? t("locShared")
+    : t("locNotShared");
+  $("profileGender").value = state.me.gender || "";
+  $("profileAge").value = state.me.age || "";
+  $("profileLookingFor").value = state.me.looking_for || "friends";
+  $("profileBio").value = state.me.bio || "";
+  $("profilePhoto").value = state.me.photo_url || "";
+  $("profileRole").textContent =
+    (state.me.email || "") + " · " + (state.me.role === "admin" ? "Admin" : "User");
+}
+
+function renderMessages() {
+  const c = convById(state.openChatId); if (!c) return;
+  $("chatTitle").textContent = convTitle(c);
+  $("chatSub").textContent = convSub(c);
+  const msgs = state.messages[c.id] || [];
+  $("messageList").innerHTML = msgs.length ? msgs.map((m) => {
+    const mine = m.sender_id === state.me.id;
+    const who = !mine && c.is_group
+      ? `<span class="who">${esc(personById(m.sender_id)?.display_name || "")}</span>` : "";
+    return `<div class="bubble ${mine ? "me" : "them"}">${who}${esc(m.body)}` +
+           `<span class="when">${esc(fmtTime(m.created_at))}</span></div>`;
+  }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`;
+  const list = $("messageList");
+  list.scrollTop = list.scrollHeight;
+}
+
+/* ---------------- Chat actions ---------------- */
+async function openChat(convId) {
+  state.openChatId = convId;
+  $("chatView").classList.remove("hidden");
+  renderMessages();
+  await loadMessages(convId);
+  renderMessages(); renderChats();
+  startPolling();
+  $("messageInput").focus();
+}
+function closeChat() {
+  state.openChatId = null;
+  $("chatView").classList.add("hidden");
+  stopPolling();
+  renderChats();
+}
+
+async function startDirectChat(personId) {
+  const existing = state.conversations.find((c) => !c.is_group &&
+    c.memberIds.length === 2 && c.memberIds.includes(personId));
+  if (existing) { state.tab = "chats"; render(); openChat(existing.id); return; }
+  if (state.demo) {
+    const c = { id: "c" + Date.now(), is_group: false, title: "",
+                memberIds: [state.me.id, personId] };
+    state.conversations.unshift(c); state.messages[c.id] = [];
+    refreshLastMessages(); state.tab = "chats"; render(); openChat(c.id); return;
+  }
+  const { data: conv, error } = await sb.from("conversations")
+    .insert({ is_group: false, created_by: state.me.id }).select().single();
+  if (error) { toast(error.message); return; }
+  const { error: mErr } = await sb.from("conversation_members").insert([
+    { conversation_id: conv.id, user_id: state.me.id },
+    { conversation_id: conv.id, user_id: personId }
+  ]);
+  if (mErr) { toast(mErr.message); return; }
+  await loadAll(); state.tab = "chats"; render(); openChat(conv.id);
+}
+
+async function sendMessage(body) {
+  const convId = state.openChatId; if (!convId || !body.trim()) return;
+  if (state.demo) {
+    const list = (state.messages[convId] ||= []);
+    list.push({ id: "m" + Date.now(), sender_id: state.me.id, body: body.trim(),
+                created_at: new Date().toISOString() });
+    refreshLastMessages(); renderMessages(); renderChats();
+    // Fake auto-reply so the demo feels alive.
+    const c = convById(convId);
+    const other = c.memberIds.find((id) => id !== state.me.id);
+    setTimeout(() => {
+      list.push({ id: "m" + Date.now() + "r", sender_id: other,
+                  body: "ဟုတ်ကဲ့၊ ရပါတယ် (Demo အလိုအလျောက် ပြန်စာ)",
+                  created_at: new Date().toISOString() });
+      refreshLastMessages();
+      if (state.openChatId === convId) renderMessages();
+      renderChats();
+    }, 1000);
+    return;
+  }
+  const { data, error } = await sb.from("messages")
+    .insert({ conversation_id: convId, sender_id: state.me.id, body: body.trim() })
+    .select().single();
+  if (error) { toast(error.message); return; }
+  const list = (state.messages[convId] ||= []);
+  if (!list.some((x) => x.id === data.id)) list.push(data);
+  refreshLastMessages(); renderMessages(); renderChats();
+}
+
+/* ---------------- Modal helpers ---------------- */
+function openModal(title, bodyHtml) {
+  $("modalTitle").textContent = title;
+  $("modalBody").innerHTML = bodyHtml;
+  $("modalBackdrop").classList.remove("hidden");
+}
+function closeModal() { $("modalBackdrop").classList.add("hidden"); }
+$("modalClose").addEventListener("click", closeModal);
+$("modalBackdrop").addEventListener("click", (e) => {
+  if (e.target === $("modalBackdrop")) closeModal();
+});
+
+function openGroupForm() {
+  openModal(t("groupFormTitle"), `
+    <label>${t("groupNameLabel")}
+      <input type="text" id="groupTitle" placeholder="${esc(t("groupNamePh"))}">
+    </label>
+    <p class="meta">${t("groupPick")}</p>
+    <div class="pick-list">
+      ${state.people.map((p) => `
+        <label class="pick"><input type="checkbox" value="${p.id}">
+          <span>${esc(p.display_name)}${p.factory ? " · " + esc(p.factory) : ""}</span>
+        </label>`).join("") || `<p class="meta">${t("groupNoPeople")}</p>`}
+    </div>
+    <button id="groupCreate" class="btn btn-primary btn-big">${t("groupCreate")}</button>
+    <p id="groupError" class="error"></p>`);
+  $("groupCreate").addEventListener("click", async () => {
+    const title = $("groupTitle").value.trim();
+    const memberIds = [...document.querySelectorAll(".pick input:checked")].map((el) => el.value);
+    if (!title) { $("groupError").textContent = t("groupNameRequired"); return; }
+    if (!memberIds.length) { $("groupError").textContent = t("groupPickRequired"); return; }
+    if (state.demo) {
+      const c = { id: "c" + Date.now(), is_group: true, title,
+                  memberIds: [state.me.id, ...memberIds] };
+      state.conversations.unshift(c); state.messages[c.id] = [];
+      refreshLastMessages(); closeModal(); render(); openChat(c.id); return;
+    }
+    const { data: conv, error } = await sb.from("conversations")
+      .insert({ is_group: true, title, created_by: state.me.id }).select().single();
+    if (error) { $("groupError").textContent = error.message; return; }
+    const { error: mErr } = await sb.from("conversation_members").insert(
+      [state.me.id, ...memberIds].map((uid) => ({ conversation_id: conv.id, user_id: uid })));
+    if (mErr) { $("groupError").textContent = mErr.message; return; }
+    await loadAll(); closeModal(); render(); openChat(conv.id);
+  });
+}
+
+/* ---------------- Auth ---------------- */
+let authMode = "login"; // login | signup
+let authTab = "phone";  // phone | email
+function setAuthTab(tab) {
+  authTab = tab;
+  document.querySelectorAll("#authTabs .chip").forEach((el) =>
+    el.classList.toggle("active", el.dataset.authTab === tab));
+  $("phoneField").classList.toggle("hidden", tab !== "phone");
+  $("emailField").classList.toggle("hidden", tab !== "email");
+  $("authError").textContent = "";
+}
+document.querySelectorAll("#authTabs .chip").forEach((el) =>
+  el.addEventListener("click", () => setAuthTab(el.dataset.authTab)));
+
+/* Phone login without SMS: the number maps to a synthetic email for
+   Supabase Auth. The number is NOT verified yet — SMS OTP is a later,
+   paid step. Thai numbers: strip spaces/dashes; +66… and 0… both map
+   to the same digits (66… / 0… normalised to 0…). */
+function normalizePhone(raw) {
+  let d = String(raw || "").replace(/[^0-9+]/g, "");
+  if (d.startsWith("+66")) d = "0" + d.slice(3);
+  else if (d.startsWith("66") && d.length >= 11) d = "0" + d.slice(2);
+  d = d.replace(/\D/g, "");
+  return d;
+}
+const phoneToEmail = (digits) => digits + "@phone.myline.app";
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  $("authTitle").textContent = signup ? t("signupTitle") : t("login");
+  $("authBtn").textContent = signup ? t("signup") : t("login");
+  $("nameField").classList.toggle("hidden", !signup);
+  $("ageField").classList.toggle("hidden", !signup);
+  $("authToggle").textContent = signup ? t("toLogin") : t("toSignup");
+  $("authError").textContent = "";
+}
+$("authToggle").addEventListener("click", () =>
+  setAuthMode(authMode === "login" ? "signup" : "login"));
+$("showPassword").addEventListener("change", (e) => {
+  $("authPassword").type = e.target.checked ? "text" : "password";
+});
+
+$("googleBtn").addEventListener("click", async () => {
+  if (state.demo) { toast(t("googleDemo")); return; }
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin + window.location.pathname }
+  });
+  if (error) $("authError").textContent =
+    t("googleError", { error: error.message });
+});
+
+$("authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const phoneDigits = normalizePhone($("authPhone").value);
+  const email = authTab === "phone"
+    ? phoneToEmail(phoneDigits) : $("authEmail").value.trim();
+  const password = $("authPassword").value;
+  if (authTab === "phone" && phoneDigits.length < 9) {
+    $("authError").textContent = t("phoneInvalid"); return;
+  }
+  if (authTab === "email" && !email.includes("@")) {
+    $("authError").textContent = t("emailInvalid"); return;
+  }
+  const btn = $("authBtn");
+  $("authError").textContent = "";
+  btn.disabled = true; btn.textContent = t("wait");
+  try {
+    if (authMode === "signup") {
+      const displayName = $("authName").value.trim();
+      const age = parseInt($("authAge").value, 10);
+      if (!age || age < 18 || age > 100)
+        throw new Error(t("ageGate"));
+      const { data, error } = await sb.auth.signUp({
+        email, password,
+        options: { data: { display_name: displayName ||
+            (authTab === "phone" ? phoneDigits : email.split("@")[0]),
+          phone: authTab === "phone" ? phoneDigits : "", age } }
+      });
+      if (error) throw error;
+      if (!data.session) {
+        $("authError").textContent = authTab === "email"
+          ? t("confirmEmail")
+          : t("confirmPhone");
+        setAuthMode("login"); return;
+      }
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+    await enterApp();
+  } catch (err) {
+    $("authError").textContent =
+      t("authFailed", { error: err.message || err });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = authMode === "signup" ? t("signup") : t("login");
+  }
+});
+
+$("logoutBtn").addEventListener("click", async () => {
+  if (!state.demo) await sb.auth.signOut();
+  closeChat(); stopPolling();
+  if (state.realtimeChannel) { sb.removeChannel(state.realtimeChannel); state.realtimeChannel = null; }
+  $("appView").classList.add("hidden");
+  $("authView").classList.remove("hidden");
+});
+
+/* ---------------- Wiring ---------------- */
+document.querySelectorAll(".tabbar .tab").forEach((el) =>
+  el.addEventListener("click", () => { state.tab = el.dataset.tab; render(); }));
+$("peopleSearch").addEventListener("input", renderPeople);
+document.querySelectorAll("#peopleFilter .chip").forEach((el) =>
+  el.addEventListener("click", () => { state.peopleFilter = el.dataset.filter; renderPeople(); }));
+$("newJobBtn").addEventListener("click", openJobForm);
+$("newGroupBtn").addEventListener("click", openGroupForm);
+$("chatBack").addEventListener("click", closeChat);
+$("sendForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("messageInput");
+  const body = input.value; input.value = "";
+  sendMessage(body);
+});
+$("profileForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = {
+    display_name: $("profileName").value.trim(),
+    factory: $("profileFactory").value.trim(),
+    phone: $("profilePhone").value.trim(),
+    area: $("profileArea").value.trim(),
+    share_location: $("profileShareLocation").checked,
+    gender: $("profileGender").value,
+    age: $("profileAge").value ? parseInt($("profileAge").value, 10) : null,
+    looking_for: $("profileLookingFor").value,
+    bio: $("profileBio").value.trim(),
+    photo_url: $("profilePhoto").value.trim()
+  };
+  if (patch.age != null && (patch.age < 18 || patch.age > 100)) {
+    $("profileMsg").textContent = t("ageGateProfile"); return;
+  }
+  if (!patch.display_name) { $("profileMsg").textContent = t("nameRequired"); return; }
+  if (patch.share_location) {
+    // Store rounded coordinates only (~2 decimals ≈ 1 km) for privacy.
+    const coords = await new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: Math.round(pos.coords.latitude * 100) / 100,
+                           lng: Math.round(pos.coords.longitude * 100) / 100 }),
+        () => resolve(null), { timeout: 8000 });
+    });
+    if (coords) { patch.lat = coords.lat; patch.lng = coords.lng; }
+    else if (state.demo && state.me.lat != null) {
+      patch.lat = state.me.lat; patch.lng = state.me.lng;
+    } else {
+      $("profileMsg").textContent = t("locDenied");
+      return;
+    }
+  } else { patch.lat = null; patch.lng = null; }
+  if (state.demo) {
+    Object.assign(state.me, patch);
+    $("profileMsg").textContent = t("saved") + " (Demo)"; render(); return;
+  }
+  const { error } = await sb.from("profiles").update(patch).eq("id", state.me.id);
+  if (error) { $("profileMsg").textContent = error.message; return; }
+  Object.assign(state.me, patch);
+  $("profileMsg").textContent = t("saved"); render();
+});
+
+async function enterApp() {
+  $("authView").classList.add("hidden");
+  $("loading").classList.remove("hidden");
+  try {
+    await loadAll();
+  } finally {
+    $("loading").classList.add("hidden");
+  }
+  $("appView").classList.remove("hidden");
+  subscribeRealtime();
+  render();
+}
+
+async function init() {
+  if (state.demo) { await enterApp(); return; }
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) await enterApp();
+  else $("authView").classList.remove("hidden");
+}
+
+/* Themes: ပန်းရောင် pink (default) / အပြာ blue / အစိမ်း green / အမှောင် dark */
+const THEMES = ["pink", "blue", "green", "dark"];
+let currentTheme = document.documentElement.dataset.theme;
+if (!THEMES.includes(currentTheme)) currentTheme = "pink";
+function setTheme(theme) {
+  if (!THEMES.includes(theme)) return;
+  currentTheme = theme;
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("myline-theme", theme); } catch (e) { /* ignore */ }
+  document.querySelectorAll("[data-theme-pick]").forEach((el) => {
+    el.classList.toggle("active", el.dataset.themePick === theme);
+    el.setAttribute("aria-pressed", el.dataset.themePick === theme ? "true" : "false");
+  });
+  const dot = $("themeCycleDot");
+  if (dot) dot.className = "theme-dot dot-" + theme;
+}
+document.querySelectorAll("[data-theme-pick]").forEach((el) =>
+  el.addEventListener("click", () => setTheme(el.dataset.themePick)));
+$("themeCycleBtn")?.addEventListener("click", () =>
+  setTheme(THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length]));
+setTheme(currentTheme);
+
+/* Language switching: re-render current view, keep open chat/state. */
+function applyLanguage() {
+  window.I18N.applyStatic();
+  setAuthMode(authMode);
+  if (state.me && !$("appView").classList.contains("hidden")) {
+    render();
+    if (state.openChatId) renderMessages();
+  }
+}
+document.querySelectorAll("[data-lang]").forEach((el) =>
+  el.addEventListener("click", () => {
+    window.I18N.setLang(el.dataset.lang);
+    applyLanguage();
+  }));
+window.I18N.applyStatic();
+setAuthMode(authMode);
+
+if (new URLSearchParams(location.search).has("nosplash")) $("splash")?.remove();
+$("splashEnter")?.addEventListener("click", () => {
+  const sp = $("splash");
+  sp.classList.add("splash-hide");
+  setTimeout(() => sp.remove(), 550);
+});
+
+init().catch((err) => {
+  $("loading").classList.add("hidden");
+  $("authView").classList.remove("hidden");
+  $("authError").textContent = t("openFailed", { error: err.message || err });
+});

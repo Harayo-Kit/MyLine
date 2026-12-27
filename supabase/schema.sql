@@ -1,0 +1,335 @@
+-- MyLine — Supabase schema
+-- Run this once in the Supabase SQL editor (or via the Management API)
+-- after creating the project. Safe to re-run.
+
+create extension if not exists pgcrypto;
+
+-- ---------- Tables ----------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text,
+  display_name text not null default '',
+  factory text default '',
+  phone text default '',
+  role text not null default 'user' check (role in ('admin','user')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.conversations (
+  id uuid primary key default gen_random_uuid(),
+  is_group boolean not null default false,
+  title text default '',
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.conversation_members (
+  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  joined_at timestamptz not null default now(),
+  primary key (conversation_id, user_id)
+);
+
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+create index if not exists messages_conv_idx
+  on public.messages (conversation_id, created_at);
+
+-- Profile location fields (added for nearby people; safe to re-run).
+-- lat/lng are stored rounded to ~2 decimals by the app (~1 km precision).
+alter table public.profiles add column if not exists area text default '';
+alter table public.profiles add column if not exists lat numeric;
+alter table public.profiles add column if not exists lng numeric;
+alter table public.profiles add column if not exists share_location boolean not null default false;
+
+create table if not exists public.jobs (
+  id uuid primary key default gen_random_uuid(),
+  poster_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 200),
+  company text default '',
+  area text default '',
+  salary text default '',
+  phone text default '',
+  description text default '' check (char_length(description) <= 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists jobs_created_idx on public.jobs (created_at desc);
+
+create table if not exists public.friendships (
+  requester_id uuid not null references public.profiles(id) on delete cascade,
+  addressee_id uuid not null references public.profiles(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending','accepted')),
+  created_at timestamptz not null default now(),
+  primary key (requester_id, addressee_id),
+  check (requester_id <> addressee_id)
+);
+-- Prevent a duplicate pair in the reverse direction.
+alter table public.profiles add column if not exists gender text default ''
+  check (gender in ('','female','male'));
+alter table public.profiles add column if not exists age int
+  check (age is null or (age >= 18 and age <= 100));
+alter table public.profiles add column if not exists bio text default ''
+  check (char_length(bio) <= 300);
+alter table public.profiles add column if not exists photo_url text default '';
+alter table public.profiles add column if not exists looking_for text not null default 'friends'
+  check (looking_for in ('friends','partner','both'));
+
+create table if not exists public.likes (
+  liker_id uuid not null references public.profiles(id) on delete cascade,
+  liked_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (liker_id, liked_id),
+  check (liker_id <> liked_id)
+);
+
+create table if not exists public.blocks (
+  blocker_id uuid not null references public.profiles(id) on delete cascade,
+  blocked_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_id),
+  check (blocker_id <> blocked_id)
+);
+
+create table if not exists public.reports (
+  id uuid primary key default gen_random_uuid(),
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  reported_id uuid not null references public.profiles(id) on delete cascade,
+  reason text default '' check (char_length(reason) <= 1000),
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists friendships_pair_idx
+  on public.friendships (least(requester_id, addressee_id),
+                         greatest(requester_id, addressee_id));
+
+
+-- ---------- Auto-create a profile for every new auth user ----------
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  insert into public.profiles (id, email, display_name, phone, age)
+  values (
+    new.id,
+    new.email,
+    coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1)),
+    coalesce(new.raw_user_meta_data->>'phone', ''),
+    nullif(new.raw_user_meta_data->>'age', '')::int
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------- Helper: is the current user a member of a conversation? ----------
+create or replace function public.is_member(conv uuid)
+returns boolean
+language sql
+security definer set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.conversation_members
+    where conversation_id = conv and user_id = auth.uid()
+  );
+$$;
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+security definer set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  );
+$$;
+
+-- ---------- Row Level Security ----------
+alter table public.profiles enable row level security;
+alter table public.conversations enable row level security;
+alter table public.conversation_members enable row level security;
+alter table public.messages enable row level security;
+alter table public.jobs enable row level security;
+alter table public.friendships enable row level security;
+alter table public.likes enable row level security;
+alter table public.blocks enable row level security;
+alter table public.reports enable row level security;
+
+-- Profiles: everyone signed in can read; users edit only their own row
+-- (role changes are admin-only, enforced by the trigger below).
+drop policy if exists profiles_read on public.profiles;
+create policy profiles_read on public.profiles
+  for select to authenticated using (true);
+
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own on public.profiles
+  for update to authenticated
+  using (id = auth.uid() or public.is_admin())
+  with check (id = auth.uid() or public.is_admin());
+
+-- Prevent non-admins from promoting themselves.
+create or replace function public.guard_role_change()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  if new.role is distinct from old.role and not public.is_admin() then
+    raise exception 'Only admins can change roles';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_guard_role on public.profiles;
+create trigger profiles_guard_role
+  before update on public.profiles
+  for each row execute function public.guard_role_change();
+
+-- Conversations: members can read; any signed-in user can create.
+drop policy if exists conversations_read on public.conversations;
+create policy conversations_read on public.conversations
+  for select to authenticated using (public.is_member(id));
+
+drop policy if exists conversations_insert on public.conversations;
+create policy conversations_insert on public.conversations
+  for insert to authenticated with check (created_by = auth.uid());
+
+drop policy if exists conversations_update on public.conversations;
+create policy conversations_update on public.conversations
+  for update to authenticated using (public.is_member(id));
+
+-- Members: members can see the member list; creator flow inserts rows.
+-- A user may add members to a conversation they belong to, or add
+-- themselves to a conversation they just created.
+drop policy if exists members_read on public.conversation_members;
+create policy members_read on public.conversation_members
+  for select to authenticated using (public.is_member(conversation_id));
+
+drop policy if exists members_insert on public.conversation_members;
+create policy members_insert on public.conversation_members
+  for insert to authenticated
+  with check (
+    public.is_member(conversation_id)
+    or exists (
+      select 1 from public.conversations c
+      where c.id = conversation_id and c.created_by = auth.uid()
+    )
+  );
+
+drop policy if exists members_delete on public.conversation_members;
+create policy members_delete on public.conversation_members
+  for delete to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+-- Messages: only conversation members can read or send.
+drop policy if exists messages_read on public.messages;
+create policy messages_read on public.messages
+  for select to authenticated using (public.is_member(conversation_id));
+
+drop policy if exists messages_insert on public.messages;
+create policy messages_insert on public.messages
+  for insert to authenticated
+  with check (sender_id = auth.uid() and public.is_member(conversation_id));
+
+-- Jobs: signed-in users read all; anyone posts as themselves;
+-- poster or admin deletes.
+drop policy if exists jobs_read on public.jobs;
+create policy jobs_read on public.jobs
+  for select to authenticated using (true);
+
+drop policy if exists jobs_insert on public.jobs;
+create policy jobs_insert on public.jobs
+  for insert to authenticated with check (poster_id = auth.uid());
+
+drop policy if exists jobs_delete on public.jobs;
+create policy jobs_delete on public.jobs
+  for delete to authenticated
+  using (poster_id = auth.uid() or public.is_admin());
+
+-- Friendships: only the two parties can read; the requester sends,
+-- the addressee accepts (updates status), either side can delete
+-- (decline / unfriend / cancel).
+drop policy if exists friendships_read on public.friendships;
+create policy friendships_read on public.friendships
+  for select to authenticated
+  using (requester_id = auth.uid() or addressee_id = auth.uid());
+
+drop policy if exists friendships_insert on public.friendships;
+create policy friendships_insert on public.friendships
+  for insert to authenticated with check (requester_id = auth.uid());
+
+drop policy if exists friendships_update on public.friendships;
+create policy friendships_update on public.friendships
+  for update to authenticated
+  using (addressee_id = auth.uid())
+  with check (addressee_id = auth.uid());
+
+drop policy if exists friendships_delete on public.friendships;
+create policy friendships_delete on public.friendships
+  for delete to authenticated
+  using (requester_id = auth.uid() or addressee_id = auth.uid());
+
+-- Likes: only the two parties read; liker sends/removes own like.
+drop policy if exists likes_read on public.likes;
+create policy likes_read on public.likes
+  for select to authenticated
+  using (liker_id = auth.uid() or liked_id = auth.uid());
+drop policy if exists likes_insert on public.likes;
+create policy likes_insert on public.likes
+  for insert to authenticated with check (liker_id = auth.uid());
+drop policy if exists likes_delete on public.likes;
+create policy likes_delete on public.likes
+  for delete to authenticated using (liker_id = auth.uid());
+
+-- Blocks: blocker manages own block list.
+drop policy if exists blocks_read on public.blocks;
+create policy blocks_read on public.blocks
+  for select to authenticated using (blocker_id = auth.uid());
+drop policy if exists blocks_insert on public.blocks;
+create policy blocks_insert on public.blocks
+  for insert to authenticated with check (blocker_id = auth.uid());
+drop policy if exists blocks_delete on public.blocks;
+create policy blocks_delete on public.blocks
+  for delete to authenticated using (blocker_id = auth.uid());
+
+-- Reports: anyone signed in can report; only admins read reports.
+drop policy if exists reports_insert on public.reports;
+create policy reports_insert on public.reports
+  for insert to authenticated with check (reporter_id = auth.uid());
+drop policy if exists reports_read_admin on public.reports;
+create policy reports_read_admin on public.reports
+  for select to authenticated using (public.is_admin());
+
+-- ---------- Grants (RLS policies need table privileges too) ----------
+grant select, insert, update, delete
+  on public.profiles, public.conversations, public.conversation_members,
+     public.messages, public.jobs, public.friendships,
+     public.likes, public.blocks, public.reports
+  to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
+-- ---------- Realtime ----------
+-- Add messages to the realtime publication (ignore error if already added).
+do $$
+begin
+  alter publication supabase_realtime add table public.messages;
+exception when duplicate_object then null;
+end $$;
+
+-- Make the first admin manually after sign-up, e.g.:
+-- update public.profiles set role = 'admin' where email = 'you@example.com';

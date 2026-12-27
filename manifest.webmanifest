@@ -1,0 +1,19 @@
+{
+  "background_color": "#a4133c",
+  "description": "Chat, friends and jobs for Myanmar workers in Thailand · ထိုင်းနိုင်ငံရှိ မြန်မာအလုပ်သမားများအတွက်",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "logo.webp",
+      "sizes": "1600x1600",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ],
+  "lang": "my",
+  "name": "MyLine",
+  "scope": ".",
+  "short_name": "MyLine",
+  "start_url": ".",
+  "theme_color": "#a4133c"
+}

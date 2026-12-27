@@ -1,0 +1,119 @@
+# MyLine
+
+A prototype chat web app for Myanmar workers in Thailand — Burmese-first UI,
+big tap targets, mobile-first with a Viber-style bottom tab bar.
+
+Static site (no build step) + Supabase backend. Deployable on Vercel as-is.
+
+## Features (v1)
+
+- Splash / welcome screen (Burmese + Thai greeting)
+- Language switching မြန်မာ | English (`i18n.js`, no libraries): toggle on
+  splash, auth, top bar and Profile; choice persists in localStorage
+  (`myline-lang`), Myanmar is the default, `?lang=en` also works.
+  All UI strings are translated; user content (names, messages, job
+  posts, bios) stays as written.
+- Themes: ပန်းရောင် Flower Pink (default) / အပြာ Blue / အစိမ်း Green /
+  အမှောင် Dark — CSS variables in `styles.css`, picker in Profile plus a
+  cycle button in the top bar, persisted in localStorage
+  (`myline-theme`), applied instantly; `?theme=dark` also works.
+- Login three ways:
+  - **Phone number + password** (ဖုန်းနံပါတ် tab) — no SMS. Internally the
+    number maps to a synthetic email `<digits>@phone.myline.app` for
+    Supabase Auth. Thai numbers are normalised (`+66…` and `0…` become the
+    same account). **Limitation: the number is not verified** — anyone can
+    register any number. Real SMS OTP needs a paid SMS provider and is a
+    later step. Note: if Supabase "Confirm email" is ON, phone sign-ups
+    cannot confirm (the synthetic address receives no mail), so turn
+    Confirm email OFF for phone login to work.
+  - **Gmail / Email + password** (Gmail tab)
+  - **"Gmail ဖြင့် ဝင်ရန်" Google OAuth button**
+    (`signInWithOAuth({provider: "google"})`). The Google provider must be
+    enabled in the Supabase dashboard (Auth → Providers → Google, with a
+    Google Cloud OAuth client) and the app URL added to Auth → URL
+    Configuration redirect URLs, otherwise the button errors.
+- 18+ age gate on sign-up and profile (age validated 18–100)
+- Profile: display name, factory/workplace, optional phone (prefilled from
+  phone sign-up), area (province/district), optional location sharing
+  (browser geolocation, stored rounded to ~2 decimals ≈ 1 km), gender,
+  age, bio, photo URL (upload later), looking-for
+  (သူငယ်ချင်း / ချစ်သူ / နှစ်မျိုးလုံး)
+- People / dating discovery: search; filter chips အားလုံး / အနီးနား /
+  မိန်းကလေး / ယောက်ျားလေး / သူငယ်ချင်းများ. Nearby sorts same-area
+  first, then by approximate distance (shown when both share location).
+  Cards show photo or initial avatar, age, area/distance, bio.
+- Likes & matches: "♡ ကြိုက်တယ်" sends a like; mutual like = match
+  (တွဲဖက်ဖြစ်ပြီ) with a celebratory modal and one-tap chat
+- Friends: send/accept/decline requests, friends list, unfriend
+- Safety: block user (hidden from people and chat lists), report button
+  (reports readable by admins only)
+- Jobs tab (အလုပ်အကိုင်): anyone signed in posts a job (title, company,
+  area, salary, phone, description); poster or admin deletes; tap to chat
+  the poster or call the phone number
+- Group chats: create a group and pick members from the people list
+- Chat view with message bubbles and timestamps; realtime via Supabase
+  Realtime, with an 8-second polling fallback while a chat is open
+- Roles: `admin` / `user` in the `profiles` table
+- Demo mode: with placeholder config the app runs on clearly fake sample
+  data (sample people, chats, fake auto-reply)
+
+## Run locally (demo mode)
+
+```bash
+cd harayo-chat-app
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+With the placeholder values in `config.js` the app starts in DEMO mode —
+no backend needed.
+
+## Go live with Supabase
+
+1. Create a free Supabase project (supabase.com → New project).
+2. Run `supabase/schema.sql` once in the SQL editor. It creates the tables
+   (`profiles`, `conversations`, `conversation_members`, `messages`,
+   `jobs`, `friendships`, `likes`, `blocks`, `reports`),
+   row-level security, grants, the auto-profile trigger,
+   and enables realtime on `messages`.
+3. In Supabase → Project Settings → API, copy the **Project URL** and the
+   **publishable / anon key** into `config.js`.
+   Never put the secret / service_role key in `config.js`.
+4. Decide on sign-ups: Auth → Providers → Email. If "Confirm email" is on,
+   new users must click the confirmation link before logging in.
+5. Make yourself admin after signing up:
+   `update public.profiles set role = 'admin' where email = 'you@example.com';`
+
+## Deploy on Vercel
+
+Import the folder/repo into Vercel as a static site (framework preset:
+Other, no build command, root directory = this folder). Every push then
+redeploys automatically if connected to GitHub.
+
+## Security notes
+
+- RLS: profiles are readable by signed-in users; messages are only
+  readable/writable by conversation members. Non-admins cannot change
+  their own role (trigger-enforced). Jobs are readable by signed-in
+  users, deletable by poster/admin. Friendships and likes are readable
+  only by the two parties. Blocks are private to the blocker. Reports
+  can be inserted by any signed-in user and read only by admins.
+- Location privacy: coordinates are rounded to ~2 decimals (~1 km)
+  before saving and only stored when the user enables sharing; turning
+  sharing off clears them. Distance is approximate.
+- Phone numbers are **not verified** yet (no SMS OTP) — see login notes.
+- The publishable key in `config.js` is safe to ship; RLS is the guard.
+- No real personal data is included in this prototype.
+
+## Limitations / next steps
+
+- No photo/file sending (profile photo is a URL field for now), voice/video
+  calls, stickers, or push notifications yet — friend requests, likes and
+  matches have no push notification.
+- Phone login has no SMS OTP verification yet (paid provider needed later).
+- Block/report exist, but there is no admin moderation UI yet — reports must
+  be reviewed in the Supabase table editor before a public launch.
+- Message history loads the latest 300 messages per chat.
+- Play Store: wrap this web app (e.g. TWA) after the web version is tested;
+  a Google Play developer account (one-time 25 USD) and a privacy policy
+  page will be needed.

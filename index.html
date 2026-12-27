@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MyLine · မြန်မာအလုပ်သမားများ</title>
+<meta name="theme-color" content="#a4133c">
+<link rel="icon" type="image/webp" id="faviconLink">
+<link rel="apple-touch-icon" id="appleTouchIcon">
+<link rel="manifest" href="manifest.webmanifest">
+<script>try{var _th=new URLSearchParams(location.search).get("theme")||localStorage.getItem("myline-theme");if(["pink","blue","green","dark"].includes(_th))document.documentElement.dataset.theme=_th;}catch(e){}</script>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="logo.js"></script>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+</head>
+<body>
+
+<!-- Splash / welcome -->
+<div id="splash" class="splash">
+  <div class="splash-card">
+    <img class="splash-logo" data-logo alt="MyLine logo" width="180" height="180">
+    <h1>MyLine</h1>
+    <p class="splash-welcome" data-i18n="splashWelcome">မင်္ဂလာပါ ကြိုဆိုပါတယ်ရှင့်</p>
+    <p class="splash-welcome-th">สวัสดีค่ะ ยินดีต้อนรับค่ะ</p>
+    <p class="splash-sub" data-i18n="splashSub">ထိုင်းနိုင်ငံရှိ မြန်မာအလုပ်သမားများအတွက်<br>သူငယ်ချင်းများနှင့် စကားပြောရန် · အလုပ်အကိုင် ရှာရန်</p>
+    <button id="splashEnter" class="btn btn-primary btn-big" data-i18n="splashEnter">ဝင်ရန် · เข้าสู่ระบบ</button>
+    <div class="lang-toggle" role="group" aria-label="Language">
+      <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
+      <button type="button" data-lang="en" class="lang-btn">English</button>
+    </div>
+  </div>
+</div>
+
+<div id="demoBanner" class="demo-banner hidden">
+  <span data-i18n="demoBanner"><strong>DEMO</strong> — အစမ်းဒေတာ (sample data only). Changes are not saved.</span>
+</div>
+
+<div id="loading" class="loading hidden">
+  <img class="loading-logo" data-logo alt="MyLine logo" width="96" height="96">
+  <p data-i18n="loading">ခဏစောင့်ပါ…</p>
+</div>
+
+<!-- Auth -->
+<section id="authView" class="auth hidden">
+  <form id="authForm" class="card auth-card">
+    <img class="auth-logo" data-logo alt="MyLine logo" width="110" height="110">
+    <h2 id="authTitle">Login · ဝင်ရန်</h2>
+    <div class="lang-toggle" role="group" aria-label="Language">
+      <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
+      <button type="button" data-lang="en" class="lang-btn">English</button>
+    </div>
+    <div class="chips auth-tabs" id="authTabs">
+      <button type="button" data-auth-tab="phone" class="chip active" data-i18n="authTabPhone">ဖုန်းနံပါတ်</button>
+      <button type="button" data-auth-tab="email" class="chip">Gmail / Email</button>
+    </div>
+    <label id="nameField" class="hidden"><span data-i18n="nameLabel">အမည် · Name</span>
+      <input type="text" id="authName" autocomplete="name" data-i18n-ph="namePh" placeholder="ဥပမာ — အောင်အောင်">
+    </label>
+    <label id="ageField" class="hidden"><span data-i18n="ageLabel">အသက် · Age (၁၈ နှစ်အထက်သာ)</span>
+      <input type="number" id="authAge" min="18" max="100" inputmode="numeric" data-i18n-ph="agePh" placeholder="ဥပမာ — 25">
+    </label>
+    <label id="phoneField"><span data-i18n="phoneLabel">ဖုန်းနံပါတ် · Phone</span>
+      <input type="tel" id="authPhone" autocomplete="tel" placeholder="08x-xxx-xxxx">
+    </label>
+    <label id="emailField" class="hidden">Gmail / Email
+      <input type="email" id="authEmail" autocomplete="username" placeholder="you@example.com">
+    </label>
+    <label><span data-i18n="passwordLabel">Password · စကားဝှက်</span>
+      <input type="password" id="authPassword" required autocomplete="current-password" minlength="6">
+    </label>
+    <label class="show-password"><input type="checkbox" id="showPassword"> <span data-i18n="showPassword">Password ပြရန်</span></label>
+    <button class="btn btn-primary btn-big" type="submit" id="authBtn">Login · ဝင်ရန်</button>
+    <p id="authError" class="error"></p>
+    <button type="button" id="authToggle" class="link-btn">Account မရှိသေးဘူးလား? အသစ်ဆောက်ရန်</button>
+    <div class="auth-divider"><span data-i18n="or">သို့မဟုတ်</span></div>
+    <button type="button" id="googleBtn" class="btn btn-big google-btn">
+      <span class="g-mark">G</span> <span data-i18n="googleLogin">Gmail ဖြင့် ဝင်ရန်</span></button>
+  </form>
+</section>
+
+<!-- App -->
+<main id="appView" class="hidden">
+  <header class="topbar">
+    <div class="brand"><img class="brand-logo" data-logo alt="MyLine logo" width="48" height="48">
+      <div><h1>MyLine</h1><p id="meLine"></p></div>
+    </div>
+    <div class="lang-toggle" role="group" aria-label="Language">
+      <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
+      <button type="button" data-lang="en" class="lang-btn">English</button>
+    </div>
+    <button id="themeCycleBtn" class="btn btn-ghost theme-cycle-btn" type="button" aria-label="Theme"><span class="theme-dot dot-pink" id="themeCycleDot"></span></button>
+    <button id="logoutBtn" class="btn btn-ghost" data-i18n="logout">Logout</button>
+  </header>
+
+  <!-- Chats tab -->
+  <section id="tab-chats" class="tab-panel">
+    <div class="panel-head">
+      <h2 data-i18n="chatsHead">Chats · စကားပြောများ</h2>
+      <button id="newGroupBtn" class="btn btn-primary" data-i18n="newGroup">+ Group · အဖွဲ့</button>
+    </div>
+    <div id="chatList" class="list"></div>
+  </section>
+
+  <!-- People tab -->
+  <section id="tab-people" class="tab-panel hidden">
+    <div class="panel-head"><h2 data-i18n="peopleHead">People · လူများ</h2></div>
+    <input id="peopleSearch" class="search" type="search" data-i18n-ph="peopleSearchPh" placeholder="အမည် / စက်ရုံ / နေရာ ရှာရန် · Search">
+    <div class="chips" id="peopleFilter">
+      <button data-filter="all" class="chip active" data-i18n="filterAll">အားလုံး</button>
+      <button data-filter="nearby" class="chip" data-i18n="filterNearby">အနီးနား</button>
+      <button data-filter="female" class="chip" data-i18n="filterFemale">မိန်းကလေး</button>
+      <button data-filter="male" class="chip" data-i18n="filterMale">ယောက်ျားလေး</button>
+      <button data-filter="friends" class="chip"><span data-i18n="filterFriends">သူငယ်ချင်းများ</span> <span id="friendReqBadge" class="badge hidden"></span></button>
+    </div>
+    <div id="peopleList" class="list"></div>
+  </section>
+
+
+  <!-- Jobs tab -->
+  <section id="tab-jobs" class="tab-panel hidden">
+    <div class="panel-head">
+      <h2 data-i18n="jobsHead">Jobs · အလုပ်အကိုင်</h2>
+      <button id="newJobBtn" class="btn btn-primary" data-i18n="newJob">+ အလုပ်တင်ရန်</button>
+    </div>
+    <div id="jobList" class="list"></div>
+  </section>
+
+  <!-- Profile tab -->
+  <section id="tab-profile" class="tab-panel hidden">
+    <div class="panel-head"><h2 data-i18n="profileHead">Profile · ကိုယ့်အချက်အလက်</h2></div>
+    <form id="profileForm" class="card form-card">
+      <label><span data-i18n="language">ဘာသာစကား · Language</span></label>
+      <div class="lang-toggle" role="group" aria-label="Language">
+      <button type="button" data-lang="my" class="lang-btn">မြန်မာ</button>
+      <button type="button" data-lang="en" class="lang-btn">English</button>
+    </div>
+      <label><span data-i18n="theme">အရောင်ပုံစံ · Theme</span></label>
+      <div class="theme-picker" id="themePicker">
+        <button type="button" class="theme-swatch" data-theme-pick="pink"><span class="theme-dot dot-pink"></span><span data-i18n="themePink">ပန်းရောင်</span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="blue"><span class="theme-dot dot-blue"></span><span data-i18n="themeBlue">အပြာ</span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="green"><span class="theme-dot dot-green"></span><span data-i18n="themeGreen">အစိမ်း</span></button>
+        <button type="button" class="theme-swatch" data-theme-pick="dark"><span class="theme-dot dot-dark"></span><span data-i18n="themeDark">အမှောင်</span></button>
+      </div>
+      <label><span data-i18n="nameLabel">အမည် · Name</span> <input type="text" id="profileName" required></label>
+      <label><span data-i18n="factoryLabel">စက်ရုံ / အလုပ်နေရာ · Factory</span>
+        <input type="text" id="profileFactory" data-i18n-ph="factoryPh" placeholder="ဥပမာ — ESTIVAL">
+      </label>
+      <label><span data-i18n="phoneOptLabel">ဖုန်း · Phone (optional)</span>
+        <input type="tel" id="profilePhone" placeholder="08x-xxx-xxxx">
+      </label>
+      <label><span data-i18n="areaLabel">နေထိုင်ရာ ပြည်နယ် / ခရိုင် · Area</span>
+        <input type="text" id="profileArea" data-i18n-ph="areaPh" placeholder="ဥပမာ — Rayong / Chonburi / Bangkok">
+      </label>
+      <label class="show-password"><input type="checkbox" id="profileShareLocation">
+        <span data-i18n="shareLoc">အနီးနားကလူတွေ တွေ့အောင် တည်နေရာ မျှဝေရန် (အကြမ်းဖျင်းသာ)</span></label>
+      <p class="meta" id="locationStatus"></p>
+      <label><span data-i18n="genderLabel">ကျား / မ · Gender</span>
+        <select id="profileGender">
+          <option value="" data-i18n="genderNone">မပြောလိုပါ</option>
+          <option value="female" data-i18n="filterFemale">မိန်းကလေး</option>
+          <option value="male" data-i18n="filterMale">ယောက်ျားလေး</option>
+        </select>
+      </label>
+      <label><span data-i18n="ageLabel">အသက် · Age (၁၈ နှစ်အထက်သာ)</span>
+        <input type="number" id="profileAge" min="18" max="100" inputmode="numeric">
+      </label>
+      <label><span data-i18n="lookingForLabel">ရှာနေတာ · Looking for</span>
+        <select id="profileLookingFor">
+          <option value="friends" data-i18n="lfFriendsOpt">သူငယ်ချင်း</option>
+          <option value="partner" data-i18n="lfPartnerOpt">ချစ်သူ</option>
+          <option value="both" data-i18n="lfBothOpt">နှစ်မျိုးလုံး</option>
+        </select>
+      </label>
+      <label><span data-i18n="bioLabel">ကိုယ့်အကြောင်း အတိုချုပ် · Bio</span>
+        <textarea id="profileBio" rows="3" maxlength="300"
+          data-i18n-ph="bioPh" placeholder="ဥပမာ — Rayong မှာ အလုပ်လုပ်တယ်၊ သီချင်းကြိုက်တယ်"></textarea>
+      </label>
+      <label><span data-i18n="photoLabel">ဓာတ်ပုံ လင့်ခ် · Photo URL</span>
+        <input type="url" id="profilePhoto" placeholder="https://…">
+      </label>
+      <p class="meta" id="profileRole"></p>
+      <button class="btn btn-primary btn-big" type="submit" data-i18n="save">သိမ်းရန် · Save</button>
+      <p id="profileMsg" class="ok"></p>
+    </form>
+  </section>
+
+  <!-- Chat view (overlay) -->
+  <section id="chatView" class="chat-view hidden">
+    <header class="chat-head">
+      <button id="chatBack" class="btn btn-ghost btn-big-tap" data-i18n="back">‹ နောက်သို့</button>
+      <div><h2 id="chatTitle"></h2><p id="chatSub" class="meta"></p></div>
+    </header>
+    <div id="messageList" class="messages"></div>
+    <form id="sendForm" class="send-bar">
+      <input id="messageInput" type="text" data-i18n-ph="messagePh" placeholder="စာရေးပါ… · พิมพ์ข้อความ" autocomplete="off" maxlength="4000">
+      <button class="btn btn-primary btn-big-tap" type="submit" data-i18n="send">ပို့ရန်</button>
+    </form>
+  </section>
+
+  <!-- Bottom tab bar -->
+  <nav class="tabbar">
+    <button data-tab="chats" class="tab active"><span class="tab-ico ico-chat"></span><span data-i18n="tabChats">Chats</span><span class="tab-my" data-i18n="tabChatsSub">စကားပြော</span></button>
+    <button data-tab="people" class="tab"><span class="tab-ico ico-people"></span><span data-i18n="tabPeople">People</span><span class="tab-my" data-i18n="tabPeopleSub">လူများ</span></button>
+    <button data-tab="jobs" class="tab"><span class="tab-ico ico-jobs"></span><span data-i18n="tabJobs">Jobs</span><span class="tab-my" data-i18n="tabJobsSub">အလုပ်အကိုင်</span></button>
+    <button data-tab="profile" class="tab"><span class="tab-ico ico-profile"></span><span data-i18n="tabProfile">Profile</span><span class="tab-my" data-i18n="tabProfileSub">ကိုယ်ရေး</span></button>
+  </nav>
+</main>
+
+<!-- Modal -->
+<div id="modalBackdrop" class="modal-backdrop hidden">
+  <div class="modal card">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody"></div>
+    <button id="modalClose" class="btn" data-i18n="modalClose">ပိတ်ရန် · Close</button>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
