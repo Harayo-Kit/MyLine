@@ -2191,3 +2191,12 @@ html[data-photo="1"] .topbar,html[data-photo="1"] .chat-head{backdrop-filter:blu
   .topbar .theme-cycle-btn{width:32px;height:32px;min-height:32px;padding:0;flex:0 0 auto}
   #logoutBtn{padding:6px 8px;font-size:.82rem;min-height:32px}
 }
+
+
+/* People who liked me (private list) */
+.liked-you{display:inline-flex;align-items:center;width:fit-content;margin-top:3px;
+  padding:2px 9px;border-radius:999px;font-size:.8rem;font-weight:800;
+  color:var(--friend-ink);background:var(--friend-bg);border:1px solid var(--line)}
+.tabbar .tab{position:relative}
+.tab-badge{position:absolute;top:5px;right:calc(50% - 31px);min-width:20px;
+  padding:1px 6px;font-size:.72rem;line-height:1.35;box-shadow:0 3px 9px var(--shadow-soft)}

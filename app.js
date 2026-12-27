@@ -21,7 +21,7 @@ const state = {
   blocks: [],          // {blocker_id,blocked_id}
   reactions: [],       // {message_id,user_id,reaction}
   reactionFor: null,   // message id with open reaction picker
-  peopleFilter: "all", // all | nearby | friends
+  peopleFilter: "all", // all | nearby | friends | likedMe
   tab: "chats",
   openChatId: null,
   profileViewId: null, // person whose profile view modal is open
@@ -424,7 +424,10 @@ async function loadAll() {
     sb.from("conversation_members").select("*"),
     sb.from("jobs").select("*").order("created_at", { ascending: false }),
     sb.from("friendships").select("*"),
-    sb.from("likes").select("*"),
+    // Privacy: fetch only likes I sent or received. RLS enforces the same
+    // rule server-side, so nobody else can see who liked a person.
+    sb.from("likes").select("*")
+      .or(`liker_id.eq.${user.id},liked_id.eq.${user.id}`),
     sb.from("blocks").select("*"),
     sb.from("message_reactions").select("*")
   ]);
@@ -432,7 +435,8 @@ async function loadAll() {
     if (r.error) throw r.error;
   state.jobs = jobs.data;
   state.friendships = friendships.data;
-  state.likes = likes.data;
+  state.likes = (likes.data || []).filter((l) =>
+    l.liker_id === user.id || l.liked_id === user.id);
   state.blocks = blocks.data;
   state.reactions = reactions.error ? [] : reactions.data;
   state.me = profiles.data.find((p) => p.id === user.id) ||
@@ -572,6 +576,17 @@ const isBlocked = (id) => blockedIds().has(id);
 const iLiked = (id) => state.likes.some((l) => l.liker_id === state.me.id && l.liked_id === id);
 const likedMe = (id) => state.likes.some((l) => l.liker_id === id && l.liked_id === state.me.id);
 const isMatch = (id) => iLiked(id) && likedMe(id);
+/* Private to me: only likes addressed to my account (RLS also restricts
+   likes rows to the two parties). Newest first, one row per person. */
+function likedMeEntries() {
+  const seen = new Set();
+  return state.likes
+    .filter((l) => l.liked_id === state.me.id && l.liker_id !== state.me.id)
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
+    .filter((l) => !seen.has(l.liker_id) && seen.add(l.liker_id))
+    .map((l) => ({ like: l, person: personById(l.liker_id) }))
+    .filter((x) => x.person && !isBlocked(x.person.id) && !x.person.banned);
+}
 const LOOKING_FOR = () => ({ friends: t("lfFriends"), partner: t("lfPartner"), both: t("lfBoth") });
 
 
@@ -769,7 +784,7 @@ function bindProfileViewTaps(root) {
     el.addEventListener("click", () => openPersonProfile(el.dataset.profileView)));
 }
 
-function personCard(p) {
+function personCard(p, likedAt = null) {
   const km = distanceKm(state.me, p);
   const genderVal = p.gender === "female" ? t("filterFemale")
     : p.gender === "male" ? t("filterMale") : "";
@@ -787,6 +802,7 @@ function personCard(p) {
           <span class="row-name">${esc(displayName(p))}${window.ML_ONLINE && window.ML_ONLINE(p) ? ' <span class="online-dot" title="online"></span>' : ""}</span>
           ${p.username ? `<span class="row-sub username-label">${esc(p.username)}</span>` : ""}
           <span class="row-sub">${esc(sub)}</span>
+          ${likedAt ? `<span class="liked-you">${esc(t("likedYouAt", { time: fmtTime(likedAt) }))}</span>` : ""}
           ${p.looking_for ? `<span class="looking-for">${esc(LOOKING_FOR()[p.looking_for] || "")}</span>` : ""}
           ${p.bio ? `<span class="person-bio">${esc(p.bio)}</span>` : ""}
         </span>
@@ -873,6 +889,13 @@ function renderPeople() {
   const incoming = incomingRequests().length;
   badge.textContent = incoming || "";
   badge.classList.toggle("hidden", !incoming);
+  const likedEntries = likedMeEntries();
+  for (const id of ["likedMeBadge", "likedMeTabBadge"]) {
+    const el = $(id); if (!el) continue;
+    el.textContent = likedEntries.length || "";
+    el.classList.toggle("hidden", !likedEntries.length);
+    el.setAttribute("aria-label", t("likedMeTitle", { n: likedEntries.length }));
+  }
 
   let rows = state.people.filter((p) => !isBlocked(p.id)).filter((p) => !q ||
     [displayName(p), p.factory, p.area, p.username ? "@" + p.username : ""].join(" ").toLowerCase().includes(q));
@@ -888,6 +911,17 @@ function renderPeople() {
       .map((x) => x.p);
     if (!state.me.area && !state.me.share_location)
       head = `<div class="empty">${t("nearbyHint")}</div>`;
+  } else if (state.peopleFilter === "likedMe") {
+    const byId = new Map(likedEntries.map((x) => [x.person.id, x]));
+    rows = rows.filter((p) => byId.has(p.id))
+      .sort((a, b) => String(byId.get(b.id).like.created_at || "")
+        .localeCompare(String(byId.get(a.id).like.created_at || "")));
+    head = `<h3 class="section-title">♥ ${esc(t("likedMeTitle", { n: likedEntries.length }))}</h3>`;
+    $("peopleList").innerHTML = head + (rows.length
+      ? rows.map((p) => personCard(p, byId.get(p.id).like.created_at || "")).join("")
+      : `<div class="empty">${t("likedMeEmpty")}</div>`);
+    bindPeopleActions();
+    return;
   } else if (state.peopleFilter === "friends") {
     const reqs = incomingRequests()
       .map((f) => personById(f.requester_id)).filter(Boolean);
@@ -904,20 +938,25 @@ function renderPeople() {
         : state.peopleFilter === "nearby"
         ? t("nearbyEmpty")
         : t("peopleEmpty")}</div>`);
-  bindProfileViewTaps($("peopleList"));
-  document.querySelectorAll("[data-person]").forEach((el) =>
+  bindPeopleActions();
+}
+
+function bindPeopleActions() {
+  const root = $("peopleList");
+  bindProfileViewTaps(root);
+  root.querySelectorAll("[data-person]").forEach((el) =>
     el.addEventListener("click", () => startDirectChat(el.dataset.person)));
-  document.querySelectorAll("[data-friend-add]").forEach((el) =>
+  root.querySelectorAll("[data-friend-add]").forEach((el) =>
     el.addEventListener("click", () => friendAction("add", el.dataset.friendAdd)));
-  document.querySelectorAll("[data-friend-accept]").forEach((el) =>
+  root.querySelectorAll("[data-friend-accept]").forEach((el) =>
     el.addEventListener("click", () => friendAction("accept", el.dataset.friendAccept)));
-  document.querySelectorAll("[data-friend-remove]").forEach((el) =>
+  root.querySelectorAll("[data-friend-remove]").forEach((el) =>
     el.addEventListener("click", () => friendAction("remove", el.dataset.friendRemove)));
-  document.querySelectorAll("[data-like]").forEach((el) =>
+  root.querySelectorAll("[data-like]").forEach((el) =>
     el.addEventListener("click", () => likeAction(el.dataset.like)));
-  document.querySelectorAll("[data-block]").forEach((el) =>
+  root.querySelectorAll("[data-block]").forEach((el) =>
     el.addEventListener("click", () => blockAction(el.dataset.block)));
-  document.querySelectorAll("[data-report]").forEach((el) =>
+  root.querySelectorAll("[data-report]").forEach((el) =>
     el.addEventListener("click", () => reportAction(el.dataset.report)));
 }
 
