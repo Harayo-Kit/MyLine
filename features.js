@@ -417,6 +417,66 @@
     ["objects", "💡", "⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🖲️ 🕹️ 🗜️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 🪔 🧯 🛢️ 💸 💵 💴 💶 💷 🪙 💰 💳 💎 ⚖️ 🪜 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪚 🔩 ⚙️ 🪤 🧱 ⛓️ 🧲 🔫 💣 🧨 🪓 🔪 🗡️ ⚔️ 🛡️ 🚬 ⚰️ 🪦 ⚱️ 🏺 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 🕳️ 🩹 🩺 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡️ 🧹 🪠 🧺 🧻 🚽 🚰 🚿 🛁 🛀 🧼 🪥 🪒 🧽 🪣 🧴 🛎️ 🔑 🗝️ 🚪 🪑 🛋️ 🛏️ 🛌 🧸 🪆 🖼️ 🪞 🪟 🛍️ 🛒 🎁 🎈 🎏 🎀 🪄 🪅 🎊 🎉 🎎 🏮 🎐 🧧 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷️ 🪧 📪 📫 📬 📭 📮 📯 📜 📃 📄 📑 🧾 📊 📈 📉 🗒️ 🗓️ 📆 📅 🗑️ 📇 🗃️ 🗳️ 🗄️ 📋 📁 📂 🗂️ 🗞️ 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🧷 🔗 📎 🖇️ 📐 📏 🧮 📌 📍 ✂️ 🖊️ 🖋️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓"]
   ].map(([id, icon, list]) => ({ id, icon, emojis: list.split(" ") }));
   let emojiCat = "smileys";
+  let emojiQuery = "";
+  const EMOJI_KEYWORDS = {
+    "❤️":"heart love အသည်း ချစ်","💗":"heart love pink အသည်း","💖":"heart love sparkle အသည်း",
+    "🥰":"love happy ချစ် ပျော်","😍":"love eyes ချစ်","😘":"kiss love နမ်း","😂":"laugh funny ရယ်",
+    "😊":"smile happy ပြုံး ပျော်","😢":"cry sad ငို ဝမ်းနည်း","😭":"cry sad ငို","😡":"angry စိတ်ဆိုး",
+    "🙏":"pray thanks please ကျေးဇူး ဆုတောင်း","👍":"good ok like ကောင်း","👎":"bad no မကောင်း",
+    "🎉":"party celebrate ပွဲ","🔥":"fire hot မီး","⭐":"star ကြယ်","🌸":"flower cherry ပန်း",
+    "🌹":"rose flower နှင်းဆီ ပန်း","🌻":"sunflower flower နေကြာ ပန်း","🌷":"tulip flower ပန်း",
+    "🐱":"cat ကြောင်","🐶":"dog ခွေး","🐼":"panda ပန်ဒါ","🦋":"butterfly လိပ်ပြာ",
+    "🐰":"rabbit ယုန်","🐻":"bear ဝက်ဝံ","🐷":"pig ဝက်","🐸":"frog ဖား",
+    "🍜":"noodle food ခေါက်ဆွဲ","🍚":"rice food ထမင်း","☕":"coffee ကော်ဖီ","🍺":"beer ဘီယာ",
+    "🎂":"cake birthday ကိတ် မွေးနေ့","💰":"money ပိုက်ဆံ ငွေ","📱":"phone ဖုန်း",
+    "🚗":"car ကား","🏠":"home house အိမ်","💊":"medicine ဆေး","⚽":"football soccer ဘောလုံး"
+  };
+  function recentEmojis() {
+    try { return JSON.parse(localStorage.getItem("myline-emoji-recent") || "[]"); }
+    catch (e) { return []; }
+  }
+  function rememberEmoji(e) {
+    const list = [e, ...recentEmojis().filter((x) => x !== e)].slice(0, 16);
+    try { localStorage.setItem("myline-emoji-recent", JSON.stringify(list)); } catch (err) {}
+  }
+  function insertEmoji(e) {
+    const input = $("messageInput");
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, start) + e + input.value.slice(end);
+    const pos = start + e.length;
+    rememberEmoji(e);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    /* Keep the panel open for picking more; restore caret without
+       forcing the keyboard back over the panel on phones. */
+    try { input.setSelectionRange(pos, pos); } catch (err) {}
+    refreshRecentRow();
+  }
+  function refreshRecentRow() {
+    const row = document.querySelector(".emoji-recent-grid");
+    if (!row) return;
+    row.innerHTML = recentEmojis().map((e) =>
+      `<button type="button" class="emoji-btn" data-emoji-pick="${e}" aria-label="${e}">${e}</button>`).join("");
+    bindEmojiPicks(row);
+    const wrap = document.querySelector(".emoji-recent");
+    if (wrap) wrap.classList.toggle("hidden", !recentEmojis().length);
+  }
+  function bindEmojiPicks(scope) {
+    scope.querySelectorAll("[data-emoji-pick]").forEach((el) =>
+      el.addEventListener("click", () => insertEmoji(el.dataset.emojiPick)));
+  }
+  function emojiSearchResults(q) {
+    q = q.trim().toLowerCase();
+    if (!q) return null;
+    const all = [...new Set(EMOJI_CATS.flatMap((c) => c.emojis))];
+    return all.filter((e) => {
+      if (e.includes(q)) return true;
+      const kw = EMOJI_KEYWORDS[e] || "";
+      if (kw.toLowerCase().includes(q)) return true;
+      const cat = EMOJI_CATS.find((c) => c.emojis.includes(e));
+      return cat && (t("emojiCat_" + cat.id).toLowerCase().includes(q) || cat.id.includes(q));
+    }).slice(0, 96);
+  }
   const STICKERS = ["💗","🥰","😂","😍","🙏","🎉","🌸","🐱","🐶","🐼","🦋","⭐","🔥","💯","👍","😘"];
   function buildSendExtras() {
     const form = $("sendForm");
@@ -430,15 +490,108 @@
       form.insertBefore(b, $("messageInput"));
       return b;
     };
-    mk("😊", t("emoji"), () => togglePanel("emoji"));
-    mk("💗", t("stickers"), () => togglePanel("sticker"));
-    const voiceBtn = mk("🎤", t("voiceMsg"), () => toggleRecord(voiceBtn));
-    mk("📍", t("locationShare"), shareLocation);
-    mk("👤", t("contactShare"), shareContact);
+    /* Slim send bar: only + , emoji, mic/send stay visible so the
+       text input keeps most of the width. Sticker/location/contact
+       live inside the + menu. */
+    const emojiBtn = mk("😊", t("emoji"), () => togglePanel("emoji"));
+    emojiBtn.classList.add("send-emoji-btn");
+    const voiceBtn = document.createElement("button");
+    voiceBtn.type = "button"; voiceBtn.className = "send-extra-btn send-mic-btn";
+    voiceBtn.textContent = "🎤"; voiceBtn.title = t("voiceMsg");
+    voiceBtn.setAttribute("aria-label", t("voiceMsg"));
+    voiceBtn.addEventListener("click", () => toggleRecord(voiceBtn));
+    form.appendChild(voiceBtn);
+    const input = $("messageInput");
+    const sendBtn = form.querySelector(".send-btn");
+    const syncMicSend = () => {
+      const hasText = !!input.value.trim();
+      form.classList.toggle("has-text", hasText);
+      voiceBtn.classList.toggle("hidden", hasText);
+      if (sendBtn) sendBtn.classList.toggle("hidden", !hasText);
+    };
+    input.addEventListener("input", syncMicSend);
+    form.addEventListener("submit", () => setTimeout(syncMicSend, 0));
+    syncMicSend();
+    const plus = form.querySelector(".attach-btn");
+    if (plus) {
+      plus.removeAttribute("for");
+      plus.setAttribute("role", "button");
+      plus.setAttribute("tabindex", "0");
+      const openPlus = (e) => { e.preventDefault(); openPlusMenu(); };
+      plus.addEventListener("click", openPlus);
+      plus.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") openPlus(e);
+      });
+    }
   }
-  function togglePanelRefresh() {
+  function renderEmojiPanel() {
     const panel = $("emojiPanel");
-    panel.dataset.kind = ""; togglePanel("emoji");
+    const cat = EMOJI_CATS.find((c) => c.id === emojiCat) || EMOJI_CATS[0];
+    const results = emojiSearchResults(emojiQuery);
+    const shown = results || cat.emojis;
+    const recent = recentEmojis();
+    panel.innerHTML =
+      `<div class="emoji-search-row">` +
+        `<input type="search" class="emoji-search" value="${esc(emojiQuery)}" ` +
+        `placeholder="${esc(t("emojiSearchPh"))}" aria-label="${esc(t("emojiSearchPh"))}">` +
+        `<button type="button" class="emoji-backspace" aria-label="${esc(t("emojiBackspace"))}">⌫</button>` +
+      `</div>` +
+      `<div class="emoji-recent${recent.length && !results ? "" : " hidden"}">` +
+        `<div class="emoji-section-label">${esc(t("emojiRecent"))}</div>` +
+        `<div class="emoji-grid emoji-recent-grid">` + recent.map((e) =>
+          `<button type="button" class="emoji-btn" data-emoji-pick="${e}" aria-label="${e}">${e}</button>`).join("") +
+        `</div></div>` +
+      `<div class="emoji-cats" role="tablist">` + EMOJI_CATS.map((c) =>
+        `<button type="button" role="tab" aria-selected="${c.id === cat.id && !results}" ` +
+        `class="emoji-cat${c.id === cat.id && !results ? " active" : ""}" data-emoji-cat="${c.id}" ` +
+        `aria-label="${esc(t("emojiCat_" + c.id))}" title="${esc(t("emojiCat_" + c.id))}">` +
+        `<span class="emoji-cat-ico">${c.icon}</span><span class="emoji-cat-label">${esc(t("emojiCat_" + c.id))}</span></button>`
+      ).join("") + `</div>` +
+      (shown.length
+        ? `<div class="emoji-grid">` + shown.map((e) =>
+            `<button type="button" class="emoji-btn" data-emoji-pick="${e}" aria-label="${e}">${e}</button>`).join("") + `</div>`
+        : `<p class="emoji-empty">${esc(t("emojiNoResults"))}</p>`);
+    const search = panel.querySelector(".emoji-search");
+    search.addEventListener("input", () => {
+      emojiQuery = search.value;
+      const pos = search.selectionStart;
+      renderEmojiPanel();
+      const s2 = panel.querySelector(".emoji-search");
+      s2.focus(); try { s2.setSelectionRange(pos, pos); } catch (e) {}
+    });
+    panel.querySelector(".emoji-backspace").addEventListener("click", () => {
+      const input = $("messageInput");
+      const chars = [...input.value];
+      chars.pop();
+      input.value = chars.join("");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    panel.querySelectorAll("[data-emoji-cat]").forEach((el) =>
+      el.addEventListener("click", () => {
+        emojiCat = el.dataset.emojiCat; emojiQuery = ""; renderEmojiPanel();
+        panel.scrollTop = 0;
+      }));
+    bindEmojiPicks(panel);
+  }
+  function openPlusMenu() {
+    const item = (act, ico, label) =>
+      `<button type="button" class="plus-menu-item" data-plus="${act}">` +
+      `<span class="plus-menu-ico">${ico}</span><span>${esc(label)}</span></button>`;
+    openModal(t("send"), `<div class="plus-menu">` +
+      item("file", "🖼️", t("photoMsg") + " / " + t("fileMsg")) +
+      item("sticker", "💗", t("stickers")) +
+      item("location", "📍", t("locationShare")) +
+      item("contact", "👤", t("contactShare")) +
+      `</div>`);
+    document.querySelectorAll("[data-plus]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const act = el.dataset.plus;
+        closeModal();
+        if (act === "file") $("attachFile").click();
+        else if (act === "sticker") togglePanel("sticker");
+        else if (act === "location") shareLocation();
+        else if (act === "contact") shareContact();
+      }));
   }
   function togglePanel(kind) {
     const panel = $("emojiPanel");
@@ -448,24 +601,7 @@
     panel.dataset.kind = kind;
     panel.classList.remove("hidden");
     if (kind === "emoji") {
-      const cat = EMOJI_CATS.find((c) => c.id === emojiCat) || EMOJI_CATS[0];
-      panel.innerHTML =
-        `<div class="emoji-cats" role="tablist">` + EMOJI_CATS.map((c) =>
-          `<button type="button" role="tab" aria-selected="${c.id === cat.id}" ` +
-          `class="emoji-cat${c.id === cat.id ? " active" : ""}" data-emoji-cat="${c.id}" ` +
-          `aria-label="${esc(t("emojiCat_" + c.id))}" title="${esc(t("emojiCat_" + c.id))}">${c.icon}</button>`
-        ).join("") + `</div>` +
-        `<div class="emoji-grid">` + cat.emojis.map((e) =>
-          `<button type="button" class="emoji-btn" data-emoji-pick="${e}">${e}</button>`).join("") + `</div>`;
-      panel.querySelectorAll("[data-emoji-cat]").forEach((el) =>
-        el.addEventListener("click", () => {
-          emojiCat = el.dataset.emojiCat; togglePanelRefresh();
-        }));
-      panel.querySelectorAll("[data-emoji-pick]").forEach((el) =>
-        el.addEventListener("click", () => {
-          $("messageInput").value += el.dataset.emojiPick;
-          $("messageInput").focus();
-        }));
+      renderEmojiPanel();
     } else {
       panel.innerHTML = `<div class="sticker-grid">` + STICKERS.map((e) =>
         `<button type="button" class="sticker-btn" data-sticker-pick="${e}">${e}</button>`).join("") + `</div>`;
