@@ -2107,7 +2107,25 @@ function setTheme(theme) {
   });
   const dot = $("themeCycleDot");
   if (dot) dot.className = "theme-dot dot-" + theme;
+  applyPhotoBg(theme);
 }
+function applyPhotoBg(theme) {
+  const key = (window.MYLINE_BG || {})[theme];
+  const img = key && (window.MYLINE_BG_IMAGES || {})[key];
+  if (img) {
+    document.documentElement.style.setProperty("--bg-photo", "url(" + img + ")");
+    document.documentElement.dataset.photo = "1";
+  } else {
+    document.documentElement.style.removeProperty("--bg-photo");
+    delete document.documentElement.dataset.photo;
+  }
+}
+document.querySelectorAll("[data-theme-pick]").forEach((el) => {
+  const key = (window.MYLINE_BG || {})[el.dataset.themePick];
+  const img = key && (window.MYLINE_BG_IMAGES || {})[key];
+  const prev = el.querySelector(".theme-preview");
+  if (img && prev) { prev.style.backgroundImage = "url(" + img + ")"; prev.style.backgroundSize = "cover"; prev.style.backgroundPosition = "center"; }
+});
 document.querySelectorAll("[data-theme-pick]").forEach((el) =>
   el.addEventListener("click", () => setTheme(el.dataset.themePick)));
 $("themeCycleBtn")?.addEventListener("click", () =>
