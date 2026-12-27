@@ -225,6 +225,8 @@ const CHINESE_AVATARS = [
 ];
 const REAL_AVATARS = window.MYLINE_AVATARS || {};
 const PRESET_GROUPS = [
+  { key: "avatarGroupSuperhero", avatars: REAL_AVATARS.heroes2 || [] },
+  { key: "avatarGroupCute", avatars: REAL_AVATARS.fantasy || [] },
   { key: "avatarGroupSuperhero", avatars: REAL_AVATARS.superhero || [] },
   { key: "avatarGroupKpop", avatars: REAL_AVATARS.kpop || [] },
   { key: "avatarGroupMovie", avatars: REAL_AVATARS.movie || [] },
