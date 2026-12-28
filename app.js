@@ -622,7 +622,7 @@ function guardOpenChat(uid) {
   else delete state.messages[staleId];
   state.openChatId = null;
   state.openChatOtherId = null;
-  document.body.classList.remove("chat-open");
+  document.body.classList.remove("chat-open", "kb-open");
   $("chatView")?.classList.add("hidden");
 }
 
@@ -2341,9 +2341,26 @@ function syncChatViewport() {
   const vv = window.visualViewport;
   const view = $("chatView");
   if (!vv || !view || view.classList.contains("hidden")) return;
-  view.style.height = vv.height + "px";
+  /* Keyboard open = visual viewport much shorter than the layout
+     viewport. While it is open, body.kb-open removes the send bar's
+     safe-area bottom padding (styles-clean.css): vv.height already
+     ends at the keyboard top, so keeping env(safe-area-inset-bottom)
+     left a ~34px gap that lifted the input above the keyboard. */
+  const kbOpen = vv.height < document.documentElement.clientHeight - 80;
+  document.body.classList.toggle("kb-open", kbOpen);
+  if (!kbOpen) {
+    /* Keyboard closed: hand sizing back to CSS (100dvh + safe-area)
+       so no stale inline height/transform leaves an offset. */
+    view.style.height = "";
+    view.style.transform = "";
+    return;
+  }
+  /* iOS may scroll the page behind to reveal the input; undo that so
+     only the visual-viewport offset below positions the chat view. */
+  if (window.scrollY) window.scrollTo(0, 0);
+  view.style.height = Math.round(vv.height) + "px";
   view.style.transform = vv.offsetTop
-    ? `translateY(${vv.offsetTop}px)` : "";
+    ? `translateY(${Math.round(vv.offsetTop)}px)` : "";
 }
 if (window.visualViewport) {
   const _onVv = () => {
@@ -2389,7 +2406,9 @@ async function openChat(convId) {
 function closeChat() {
   state.openChatId = null;
   state.openChatOtherId = null;
-  document.body.classList.remove("chat-open");
+  document.body.classList.remove("chat-open", "kb-open");
+  $("chatView").style.height = "";
+  $("chatView").style.transform = "";
   $("chatView").classList.add("hidden");
   /* Polling keeps running so new chats from other people still appear. */
   renderChats();
@@ -3372,7 +3391,7 @@ async function init() {
     state.openChatId = null; state.openChatOtherId = null;
     state.messages = {}; state.conversations = [];
     state.knownMatches = null; state.profileViewId = null;
-    document.body.classList.remove("chat-open");
+    document.body.classList.remove("chat-open", "kb-open");
   $("chatView")?.classList.add("hidden");
     if (newId && !$("appView").classList.contains("hidden"))
       setTimeout(() => refreshFromServer(), 0);

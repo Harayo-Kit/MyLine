@@ -176,3 +176,9 @@ body.chat-open{overflow:hidden;overscroll-behavior:none}
 #messageInput{font-size:16px;touch-action:manipulation}
 .send-bar .send-btn,.send-bar .send-mic-btn,.send-bar .attach-btn,
 .send-bar .send-emoji-btn{touch-action:manipulation}
+/* Keyboard open (body.kb-open set from visualViewport in app.js):
+   the chat view already ends at the keyboard top, so the home-
+   indicator safe-area padding must go or the send bar floats a
+   gap above the keyboard. Restored automatically when it closes. */
+body.kb-open .send-bar{padding-bottom:8px}
+body.kb-open .emoji-panel{padding-bottom:12px}
