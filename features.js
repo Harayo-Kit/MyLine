@@ -382,7 +382,9 @@
     const c = convById(state.openChatId);
     const m = (state.messages[c.id] || []).find((x) => x.id === messageId);
     if (!m) return;
-    const targets = state.conversations.filter((x) => x.id !== "ai-bot");
+    /* One forward target per person (canonical conversation only). */
+    const targets = dedupedChatEntries().map((e) => e.c)
+      .filter((x) => x.id !== "ai-bot");
     openModal(t("forwardTo"), `<div class="pick-list">` + targets.map((x) =>
       `<button type="button" class="btn btn-big" data-forward-to="${x.id}">${esc(convTitle(x))}</button>`
     ).join("") + `</div>`);
@@ -1078,7 +1080,24 @@
         .not("attachment_size", "is", null).limit(1000);
       if (!sz.error) storageBytes = sz.data.reduce((a, r) => a + (r.attachment_size || 0), 0);
     }
-    const groups = state.conversations.filter((c) => c.is_group);
+    /* state.conversations now holds only my own chats; admin group
+       moderation data is fetched here, in the Admin tab only, so
+       other people's chats never appear in the admin's chat list. */
+    let groups = state.conversations.filter((c) => c.is_group);
+    if (!state.demo && state.me.role === "admin") {
+      const gq = await sb.from("conversations")
+        .select("id,title,is_group,created_at").eq("is_group", true);
+      if (!gq.error && gq.data.length) {
+        const mq = await sb.from("conversation_members")
+          .select("conversation_id")
+          .in("conversation_id", gq.data.map((g) => g.id));
+        const counts = {};
+        if (!mq.error) for (const m of mq.data)
+          counts[m.conversation_id] = (counts[m.conversation_id] || 0) + 1;
+        groups = gq.data.map((g) => ({
+          ...g, memberIds: Array(counts[g.id] || 0).fill(null) }));
+      } else if (!gq.error) groups = [];
+    }
     body.innerHTML = `
       <div class="admin-grid">
         <div class="admin-stat"><b>${all.length}</b><span>${esc(t("adminUsers"))}</span></div>

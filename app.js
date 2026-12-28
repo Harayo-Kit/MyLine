@@ -87,6 +87,82 @@ function displayName(person) {
 }
 const convById = (id) => state.conversations.find((c) => c.id === id);
 
+/* ---------------- One chat box per person ----------------
+   state.conversations holds ONLY chats the current user is a member
+   of (loadAll scopes its queries and filters client-side, so admin
+   read policies can never leak other people's chats into the list).
+   Old duplicate 1-1 conversations with the same person (created
+   before the fresh-check existed) are presented as ONE box: the
+   earliest-created conversation is canonical, messages from all
+   duplicates merge into it sorted by time, and sending always goes
+   to the canonical conversation. Groups are never merged. */
+function otherIdOf(c, uid = state.me?.id) {
+  if (!c || c.is_group) return null;
+  return (c.memberIds || []).find((id) => id !== uid) || null;
+}
+function directDupConvs(c) {
+  if (!c) return [];
+  const otherId = otherIdOf(c);
+  if (!otherId || (c.memberIds || []).length !== 2) return [c];
+  const uid = state.me?.id;
+  return state.conversations
+    .filter((x) => !x.is_group && (x.memberIds || []).length === 2 &&
+      x.memberIds.includes(uid) && x.memberIds.includes(otherId))
+    .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) ||
+      String(a.id).localeCompare(String(b.id)));
+}
+function dupConvIds(convId) {
+  const c = convById(convId);
+  return c ? directDupConvs(c).map((x) => x.id) : [convId];
+}
+function canonicalConvId(convId) {
+  return dupConvIds(convId)[0] || convId;
+}
+/* Merge every duplicate's messages into the canonical list (deduped
+   by message id, sorted by time) so the open chat and the list
+   preview always show the full history in one box. */
+function mergeDupMessages() {
+  const done = new Set();
+  for (const c of state.conversations) {
+    const dups = directDupConvs(c);
+    if (dups.length < 2 || done.has(dups[0].id)) continue;
+    done.add(dups[0].id);
+    const byId = new Map();
+    for (const d of dups)
+      for (const m of state.messages[d.id] || [])
+        if (!byId.has(m.id)) byId.set(m.id, m);
+    state.messages[dups[0].id] = [...byId.values()].sort((a, b) =>
+      String(a.created_at || "").localeCompare(String(b.created_at || "")));
+  }
+}
+/* Chat-list entries: one per person (canonical conversation), with
+   the latest message/time/sender across duplicates. Nickname,
+   hidden and restricted come from my member row on the canonical
+   conversation. Sorted newest first. */
+function dedupedChatEntries() {
+  const byKey = new Map();
+  for (const c of state.conversations) {
+    const dups = directDupConvs(c);
+    const canon = dups[0];
+    const key = canon.id;
+    if (byKey.has(key)) continue;
+    let last = canon;
+    for (const d of dups)
+      if (String(d.lastAt || "") > String(last.lastAt || "")) last = d;
+    byKey.set(key, {
+      c: canon,
+      dupIds: dups.map((d) => d.id),
+      otherId: otherIdOf(canon),
+      lastMessage: last.lastMessage || "",
+      lastAt: last.lastAt || null,
+      lastSenderId: last.lastSenderId || null,
+      lastConv: last
+    });
+  }
+  return [...byKey.values()].sort((a, b) =>
+    String(b.lastAt || "").localeCompare(String(a.lastAt || "")));
+}
+
 /* Built-in preset avatars for users who don't want their own photo.
    Inline SVG (no emoji), stored as a data URI in profiles.photo_url
    (text column), so they render everywhere a photo does. */
@@ -441,14 +517,27 @@ async function loadAll() {
   const { data: { user } } = await sb.auth.getUser();
   if (prevMeId && user && prevMeId !== user.id)
     state.prevAccountId = prevMeId;
+  /* Scope chats to conversations I am a member of. Admin read
+     policies (conversations/members/messages_read_admin) otherwise
+     return EVERYONE's chats and they render in the admin's own list
+     as foreign/duplicate boxes (2026-12-28: three LUFFY boxes).
+     Admin moderation data is fetched separately in the Admin tab. */
+  const myMembers = await sb.from("conversation_members").select("*")
+    .eq("user_id", user.id);
+  if (myMembers.error) throw myMembers.error;
+  const myConvIds = [...new Set(myMembers.data.map((m) => m.conversation_id))];
+  const emptyRes = Promise.resolve({ data: [], error: null });
   const [profiles, publicProfiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions, likeStatus] = await Promise.all([
     // Own row (+ all rows for admins) incl. private phone/email.
     sb.from("profiles").select("*"),
     // Everyone else via the public view: NO phone/email columns.
     // Falls back to profiles if security-fix.sql not run yet.
     sb.from("public_profiles").select("*").order("display_name"),
-    sb.from("conversations").select("*"),
-    sb.from("conversation_members").select("*"),
+    myConvIds.length
+      ? sb.from("conversations").select("*").in("id", myConvIds) : emptyRes,
+    myConvIds.length
+      ? sb.from("conversation_members").select("*").in("conversation_id", myConvIds)
+      : emptyRes,
     sb.from("jobs").select("*").order("created_at", { ascending: false }),
     sb.from("friendships").select("*"),
     // Privacy: fetch only likes I sent or received. RLS enforces the same
@@ -487,23 +576,27 @@ async function loadAll() {
   state.people = publicRows.filter((p) => p.id !== user.id)
     .map((p) => fullById.has(p.id) && state.me.role === "admin"
       ? { ...p, ...fullById.get(p.id) } : p);
+  // Belt-and-braces: even if RLS returns more, keep only my chats.
   state.conversations = convs.data.map((c) => ({
     ...c,
     memberIds: members.data.filter((m) => m.conversation_id === c.id).map((m) => m.user_id),
     memberRows: members.data.filter((m) => m.conversation_id === c.id)
-  }));
+  })).filter((c) => c.memberIds.includes(user.id));
   // Latest message per conversation for the chat list. Optimistic
   // pending/failed bubbles are local-only: keep them across the reset
   // so a poll during sending never makes a just-sent bubble vanish.
   const localTemps = collectLocalTemps();
   state.messages = {};
-  if (state.conversations.length) {
+  if (myConvIds.length) {
     const { data: msgs, error } = await sb.from("messages").select("*")
-      .order("created_at", { ascending: true }).limit(500);
+      .in("conversation_id", myConvIds)
+      .order("created_at", { ascending: false }).limit(500);
     if (error) throw error;
-    for (const m of msgs) (state.messages[m.conversation_id] ||= []).push(m);
+    for (const m of [...msgs].reverse())
+      (state.messages[m.conversation_id] ||= []).push(m);
   }
   restoreLocalTemps(localTemps);
+  mergeDupMessages();
   refreshLastMessages();
   guardOpenChat(user.id);
 }
@@ -518,7 +611,11 @@ function guardOpenChat(uid) {
   if (state.demo || !state.openChatId || state.openChatId === "ai-bot")
     return;
   const c = convById(state.openChatId);
-  if (c && c.memberIds.includes(uid)) return;
+  if (c && c.memberIds.includes(uid)) {
+    // One box per person: an open duplicate converges on canonical.
+    state.openChatId = canonicalConvId(state.openChatId);
+    return;
+  }
   const staleId = state.openChatId;
   const temps = (state.messages[staleId] || []).filter(isLocalTemp);
   if (temps.length) state.messages[staleId] = temps;
@@ -531,13 +628,22 @@ function guardOpenChat(uid) {
 
 async function loadMessages(convId) {
   if (state.demo) return;
+  /* Load the merged history of all duplicate 1-1 conversations with
+     this person into the canonical conversation, newest 300. */
+  const ids = dupConvIds(convId);
+  const canonId = ids[0] || convId;
   const { data, error } = await sb.from("messages").select("*")
-    .eq("conversation_id", convId).order("created_at", { ascending: true }).limit(300);
+    .in("conversation_id", ids)
+    .order("created_at", { ascending: false }).limit(300);
   if (error) { toast(error.message); return; }
-  const temps = (state.messages[convId] || []).filter(isLocalTemp);
-  state.messages[convId] = data;
+  const temps = ids.flatMap((id) =>
+    (state.messages[id] || []).filter(isLocalTemp));
+  const merged = [...data].reverse();
   for (const tmp of temps)
-    if (!data.some((m) => m.id === tmp.id)) state.messages[convId].push(tmp);
+    if (!merged.some((m) => m.id === tmp.id)) merged.push(tmp);
+  merged.sort((a, b) =>
+    String(a.created_at || "").localeCompare(String(b.created_at || "")));
+  state.messages[canonId] = merged;
   refreshLastMessages();
 }
 
@@ -596,20 +702,26 @@ function subscribeRealtime() {
         (payload) => {
           const m = payload.new;
           if (!convById(m.conversation_id)) { refreshFromServer(); return; }
-          const list = (state.messages[m.conversation_id] ||= []);
-          if (!list.some((x) => x.id === m.id)) {
-            // Own message echoed by realtime before the insert returned:
-            // drop the matching optimistic bubble so it never doubles.
-            if (m.sender_id === state.me?.id) {
-              const ti = list.findIndex((x) => x._pending &&
-                (x.body || "") === (m.body || "") &&
-                (x.kind || "text") === (m.kind || "text"));
-              if (ti >= 0) list.splice(ti, 1);
+          /* Route into the canonical box too, so a message landing in
+             an old duplicate conversation still shows in the one
+             merged chat (and never as a second box). */
+          const canonId = canonicalConvId(m.conversation_id);
+          for (const listId of new Set([m.conversation_id, canonId])) {
+            const list = (state.messages[listId] ||= []);
+            if (!list.some((x) => x.id === m.id)) {
+              // Own message echoed by realtime before the insert returned:
+              // drop the matching optimistic bubble so it never doubles.
+              if (m.sender_id === state.me?.id) {
+                const ti = list.findIndex((x) => x._pending &&
+                  (x.body || "") === (m.body || "") &&
+                  (x.kind || "text") === (m.kind || "text"));
+                if (ti >= 0) list.splice(ti, 1);
+              }
+              list.push(m);
             }
-            list.push(m);
           }
           refreshLastMessages();
-          if (state.openChatId === m.conversation_id) {
+          if (state.openChatId === canonId) {
             renderMessages(); markSeen(m.conversation_id);
           } else renderChats();
         })
@@ -821,14 +933,26 @@ function openRowMenu(convId) {
 }
 function renderChats() {
   const q = state.chatSearch.trim().toLowerCase();
-  const visible = state.conversations.filter((c) => !isHiddenChat(c) &&
-    !c.memberIds.some((id) => id !== state.me.id && isBlocked(id)))
-    .filter((c) => !q ||
-      [convTitle(c), c.lastMessage || "",
-       ...c.memberIds.filter((id) => id !== state.me.id)
+  /* One box per person: deduped entries (canonical conversation,
+     merged latest message). Hidden/restricted/nickname read from my
+     member row on the canonical conversation; hidden compares
+     against the merged latest message so a new message in any
+     duplicate brings the box back. */
+  const isHiddenEntry = (e) => { const r = myMemberRow(e.c);
+    return !!(r?.hidden_at && (!e.lastAt || r.hidden_at >= e.lastAt)); };
+  const isUnreadEntry = (e) => !!e.lastAt && e.lastSenderId &&
+    e.lastSenderId !== state.me?.id && state.openChatId !== e.c.id &&
+    e.lastAt > (e.dupIds.map((id) => state.lastRead[id] || "")
+      .sort().pop() || "");
+  const visible = dedupedChatEntries().filter((e) => !isHiddenEntry(e) &&
+    !e.c.memberIds.some((id) => id !== state.me.id && isBlocked(id)))
+    .filter((e) => !q ||
+      [convTitle(e.c), e.lastMessage || "",
+       ...e.c.memberIds.filter((id) => id !== state.me.id)
          .map((id) => displayName(personById(id)))]
         .join(" ").toLowerCase().includes(q));
-  const rowHtml = (list) => list.map((c) => {
+  const rowHtml = (list) => list.map((e) => {
+        const c = e.c;
         const other = c.is_group ? null
           : personById(c.memberIds.find((id) => id !== state.me.id));
         const avatar = c.is_group
@@ -838,16 +962,17 @@ function renderChats() {
           ? `data-profile-view="${other.id}" aria-label="${esc(t("viewProfile"))}: ${esc(displayName(other))}"`
           : `data-chat="${c.id}"`;
         const restricted = isRestrictedChat(c);
-        const unread = !restricted && isUnread(c);
-        const mine = c.lastSenderId === state.me.id;
-        const seenTick = mine && c.lastAt && (c.memberRows || [])
-          .some((m) => m.user_id !== state.me.id &&
-            m.last_read_at && m.last_read_at >= c.lastAt);
+        const unread = !restricted && isUnreadEntry(e);
+        const mine = e.lastSenderId === state.me.id;
+        const seenTick = mine && e.lastAt && e.dupIds.some((id) =>
+          (convById(id)?.memberRows || [])
+            .some((m) => m.user_id !== state.me.id &&
+              m.last_read_at && m.last_read_at >= e.lastAt));
         const hasPinned = (state.messages[c.id] || [])
           .some((m) => m.pinned && !m.unsent_at);
         const preview = restricted ? "🔕 " + t("restrictedPreview")
-          : c.lastMessage
-          ? (mine ? (seenTick ? "✓✓ " : "✓ ") : "") + c.lastMessage
+          : e.lastMessage
+          ? (mine ? (seenTick ? "✓✓ " : "✓ ") : "") + e.lastMessage
           : convSub(c);
         return `
       <div class="row chat-row${unread ? " unread" : ""}${restricted ? " restricted" : ""}" data-row="${c.id}">
@@ -860,7 +985,7 @@ function renderChats() {
             <span class="row-sub">${esc(preview)}</span>
           </span>
           <span class="chat-row-meta">
-            <span class="row-time${unread ? " unread-time" : ""}">${c.lastAt ? esc(fmtTime(c.lastAt)) : ""}</span>
+            <span class="row-time${unread ? " unread-time" : ""}">${e.lastAt ? esc(fmtTime(e.lastAt)) : ""}</span>
             ${unread ? '<span class="unread-badge">1</span>' : ""}
           </span>
         </button>
@@ -868,8 +993,8 @@ function renderChats() {
           aria-label="${esc(t("chatMenu"))}">⋮</button>
       </div>`;
       }).join("");
-  const normal = visible.filter((c) => !isRestrictedChat(c));
-  const restrictedList = visible.filter((c) => isRestrictedChat(c));
+  const normal = visible.filter((e) => !isRestrictedChat(e.c));
+  const restrictedList = visible.filter((e) => isRestrictedChat(e.c));
   $("chatList").innerHTML = visible.length
     ? rowHtml(normal) + (restrictedList.length
         ? `<div class="chat-section-label">🔕 ${esc(t("restrictedSection"))}</div>`
@@ -1680,9 +1805,14 @@ function seenLabel(c, msgs) {
   const mine = msgs.filter((m) => m.sender_id === state.me.id && !m.unsent_at && !isLocalTemp(m));
   if (!mine.length) return "";
   const last = mine[mine.length - 1];
-  const others = (c.memberRows || []).filter((m) => m.user_id !== state.me.id);
-  const seenCount = others.filter((m) =>
-    m.last_read_at && m.last_read_at >= last.created_at).length;
+  /* Seen state merges across duplicate conversations: the other
+     person may have read in any of them. */
+  const others = dupConvIds(c.id)
+    .flatMap((id) => convById(id)?.memberRows || [])
+    .filter((m) => m.user_id !== state.me.id);
+  const seenCount = new Set(others.filter((m) =>
+    m.last_read_at && m.last_read_at >= last.created_at)
+    .map((m) => m.user_id)).size;
   if (!seenCount) return "";
   return `<div class="seen-label">${esc(c.is_group
     ? t("seenBy", { n: seenCount }) : t("seen"))}</div>`;
@@ -1928,6 +2058,11 @@ function isRlsError(error) {
    account on this phone, or a stale sender_id in the payload. */
 function resolveOtherId(members, uid, payload, wasOpen, hintOtherId) {
   const cands = (members || []).filter((id) => id !== uid);
+  /* Foreign/stale chat no longer in state (loadAll filters to my
+     memberships): the other person recorded at open time is the
+     intended recipient. */
+  if (wasOpen && hintOtherId && hintOtherId !== uid &&
+      !(members || []).includes(uid)) return hintOtherId;
   if (cands.length <= 1) return cands[0] || null;
   if (wasOpen && hintOtherId && cands.includes(hintOtherId))
     return hintOtherId;
@@ -1947,6 +2082,34 @@ function resolveOtherId(members, uid, payload, wasOpen, hintOtherId) {
   }
   return cands[0];
 }
+/* Fresh server check for an existing 1-1 conversation between uid
+   and otherId (both member rows, exactly two members, not a group),
+   earliest first. Local state can be stale — the other person may
+   have created the chat seconds ago — so never create on local
+   state alone. Returns the conversation id or null. */
+async function findDirectChatOnServer(otherId, uid) {
+  const mine = await sb.from("conversation_members")
+    .select("conversation_id").eq("user_id", uid);
+  if (mine.error || !mine.data.length) return null;
+  const myIds = mine.data.map((r) => r.conversation_id);
+  const theirs = await sb.from("conversation_members")
+    .select("conversation_id").eq("user_id", otherId).in("conversation_id", myIds);
+  if (theirs.error || !theirs.data.length) return null;
+  const candIds = theirs.data.map((r) => r.conversation_id);
+  const [convs, members] = await Promise.all([
+    sb.from("conversations").select("id,created_at")
+      .in("id", candIds).eq("is_group", false)
+      .order("created_at", { ascending: true }),
+    sb.from("conversation_members").select("conversation_id")
+      .in("conversation_id", candIds)
+  ]);
+  if (convs.error || members.error) return null;
+  const counts = {};
+  for (const m of members.data)
+    counts[m.conversation_id] = (counts[m.conversation_id] || 0) + 1;
+  const hit = convs.data.find((c) => counts[c.id] === 2);
+  return hit ? hit.id : null;
+}
 /* Create-or-find the direct conversation between uid and otherId,
    following the startDirectChat pattern (creator inserts the
    conversation, then both member rows; members_insert allows the
@@ -1959,6 +2122,13 @@ function ensureDirectChat(otherId, uid) {
   const key = uid + ":" + otherId;
   if (ensureDirectInFlight.has(key)) return ensureDirectInFlight.get(key);
   const work = (async () => {
+    const onServer = await findDirectChatOnServer(otherId, uid)
+      .catch(() => null);
+    if (onServer) {
+      try { await loadAll(); } catch (e) { /* id is still valid */ }
+      const found = findDirectChat(otherId, uid);
+      return { convId: found ? found.id : onServer };
+    }
     const { data: conv, error } = await sb.from("conversations")
       .insert({ is_group: false, created_by: uid }).select().single();
     if (error) return { error };
@@ -2015,7 +2185,13 @@ async function insertMessageRow(payload) {
      account. Returns {convId} or {error}. */
   const resolveTarget = async () => {
     const cur = convById(origConvId);
-    if (cur && cur.memberIds.includes(uid)) return { convId: origConvId };
+    if (cur && cur.memberIds.includes(uid)) {
+      /* Sending always goes to the canonical (earliest) conversation
+         so duplicates never grow new history. */
+      const canonId = canonicalConvId(origConvId);
+      if (canonId !== origConvId) moveLocalTemps(origConvId, canonId, uid);
+      return { convId: canonId };
+    }
     const members = cur ? cur.memberIds : snapMembers;
     const isGroup = cur ? cur.is_group : snapGroup;
     if (isGroup) {
@@ -2178,6 +2354,10 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener("scroll", _onVv);
 }
 async function openChat(convId) {
+  /* One box per person: always open the canonical conversation;
+     loadMessages merges the duplicates' history into it and sending
+     goes there. */
+  convId = canonicalConvId(convId);
   state.openChatId = convId;
   const _oc = convById(convId);
   state.openChatOtherId = _oc && !_oc.is_group
@@ -2191,7 +2371,8 @@ async function openChat(convId) {
   const _inp = $("messageInput");
   try { _inp.focus({ preventScroll: true }); } catch (e) { _inp.focus(); }
   try { _inp.click(); } catch (e) {}
-  markRead(convId); markSeen(convId);
+  for (const id of dupConvIds(convId)) markRead(id);
+  markSeen(convId);
   renderMessages();
   /* Focus synchronously, still inside the tap/click gesture and before
      any await — iOS Safari only opens the keyboard for focus() calls
@@ -2225,30 +2406,51 @@ function findDirectChat(personId, uid = state.me.id) {
     || null;
 }
 
+const startDirectInFlight = new Set();
 async function startDirectChat(personId) {
-  /* Refresh first: the other person may have created the chat after this
-     app loaded, and checking stale state would create a duplicate. */
-  if (!state.demo) {
-    try { await loadAll(); }
-    catch (e) { toast(e.message || String(e)); return; }
+  /* Double-taps / parallel entry points (People, Jobs, match modal,
+     swipe, profile) share one attempt so they cannot each create a
+     conversation with the same person. */
+  if (startDirectInFlight.has(personId)) return;
+  startDirectInFlight.add(personId);
+  try {
+    /* Refresh first: loadAll re-queries the server (scoped to my
+       memberships), so a chat the other person just created is
+       found instead of duplicated. */
+    if (!state.demo) {
+      try { await loadAll(); }
+      catch (e) { toast(e.message || String(e)); return; }
+    }
+    const existing = findDirectChat(personId);
+    if (existing) { state.tab = "chats"; render(); openChat(existing.id); return; }
+    if (state.demo) {
+      const c = { id: "c" + Date.now(), is_group: false, title: "",
+                  memberIds: [state.me.id, personId] };
+      state.conversations.unshift(c); state.messages[c.id] = [];
+      refreshLastMessages(); state.tab = "chats"; render(); openChat(c.id); return;
+    }
+    /* Belt-and-braces fresh check right before creating. */
+    const onServer = await findDirectChatOnServer(personId, state.me.id)
+      .catch(() => null);
+    if (onServer) {
+      await loadAll(); state.tab = "chats"; render();
+      openChat(findDirectChat(personId)?.id || onServer); return;
+    }
+    const { data: conv, error } = await sb.from("conversations")
+      .insert({ is_group: false, created_by: state.me.id }).select().single();
+    if (error) { toast(error.message); return; }
+    const { error: mErr } = await sb.from("conversation_members").insert([
+      { conversation_id: conv.id, user_id: state.me.id },
+      { conversation_id: conv.id, user_id: personId }
+    ]);
+    if (mErr) { toast(mErr.message); return; }
+    await loadAll(); state.tab = "chats"; render();
+    /* If the other side created one at the same moment, both converge
+       on the earliest (canonical) conversation. */
+    openChat(findDirectChat(personId)?.id || conv.id);
+  } finally {
+    startDirectInFlight.delete(personId);
   }
-  const existing = findDirectChat(personId);
-  if (existing) { state.tab = "chats"; render(); openChat(existing.id); return; }
-  if (state.demo) {
-    const c = { id: "c" + Date.now(), is_group: false, title: "",
-                memberIds: [state.me.id, personId] };
-    state.conversations.unshift(c); state.messages[c.id] = [];
-    refreshLastMessages(); state.tab = "chats"; render(); openChat(c.id); return;
-  }
-  const { data: conv, error } = await sb.from("conversations")
-    .insert({ is_group: false, created_by: state.me.id }).select().single();
-  if (error) { toast(error.message); return; }
-  const { error: mErr } = await sb.from("conversation_members").insert([
-    { conversation_id: conv.id, user_id: state.me.id },
-    { conversation_id: conv.id, user_id: personId }
-  ]);
-  if (mErr) { toast(mErr.message); return; }
-  await loadAll(); state.tab = "chats"; render(); openChat(conv.id);
 }
 
 async function sendMessage(body) {
