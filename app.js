@@ -28,6 +28,8 @@ const state = {
   swipeBusy: false,
   tab: "people", // Discover swipe is the first screen
   openChatId: null,
+  openChatOtherId: null, // other person in the open 1-1 chat (captured on open)
+  prevAccountId: null,   // account signed in before the current one (same phone)
   profileViewId: null, // person whose profile view modal is open
   chatSearch: "",
   lastRead: {},        // conversationId -> ISO time last opened (unread dots)
@@ -435,7 +437,10 @@ function markRead(convId) {
 /* ---------------- Data loading (live) ---------------- */
 async function loadAll() {
   if (state.demo) { demoData(); return; }
+  const prevMeId = state.me?.id || null;
   const { data: { user } } = await sb.auth.getUser();
+  if (prevMeId && user && prevMeId !== user.id)
+    state.prevAccountId = prevMeId;
   const [profiles, publicProfiles, convs, members, jobs, friendships, likes, blocks, reactions, photoReactions, likeStatus] = await Promise.all([
     // Own row (+ all rows for admins) incl. private phone/email.
     sb.from("profiles").select("*"),
@@ -500,6 +505,27 @@ async function loadAll() {
   }
   restoreLocalTemps(localTemps);
   refreshLastMessages();
+  guardOpenChat(user.id);
+}
+
+/* A previous account's chat must never stay open after an account
+   switch on the same phone: if the open conversation is not one the
+   current user is a member of, close it and drop its cached server
+   messages. Unsent optimistic bubbles are kept (only in their list,
+   chat closed) so tap-to-retry can still move them into the correct
+   conversation via insertMessageRow. */
+function guardOpenChat(uid) {
+  if (state.demo || !state.openChatId || state.openChatId === "ai-bot")
+    return;
+  const c = convById(state.openChatId);
+  if (c && c.memberIds.includes(uid)) return;
+  const staleId = state.openChatId;
+  const temps = (state.messages[staleId] || []).filter(isLocalTemp);
+  if (temps.length) state.messages[staleId] = temps;
+  else delete state.messages[staleId];
+  state.openChatId = null;
+  state.openChatOtherId = null;
+  $("chatView")?.classList.add("hidden");
 }
 
 async function loadMessages(convId) {
@@ -547,8 +573,10 @@ async function refreshFromServer() {
           showMatch(fresh[0]);
         else if (fresh.length) renderPeople();
       }
-      if (openId && convById(openId)) await loadMessages(openId);
-      if (chatSig() !== beforeChats) renderChats();
+      if (openId && state.openChatId === openId && convById(openId))
+        await loadMessages(openId);
+      if (chatSig() !== beforeChats || (openId && !state.openChatId))
+        renderChats();
       if (openId && state.openChatId === openId && msgSig() !== beforeMsgs)
         renderMessages();
     } while (refreshPending);
@@ -1844,15 +1872,19 @@ window.ML_OPTIMISTIC = { add: addOptimistic, settle: settleOptimistic,
 
 /* ---------------- Message insert with auth/RLS recovery ----------------
    messages_insert RLS requires sender_id = auth.uid() AND membership of
-   the conversation. If the auth session changed under a stale UI state
-   (account switch / session refresh on the same phone), state.me.id and
-   state.openChatId can disagree with auth.uid(), and every send fails
-   with "new row violates row-level security policy". So: resolve the
-   real auth uid before inserting, refresh state if it differs, and on
-   an RLS failure refresh the session, reload, re-resolve the 1-1
-   conversation and retry exactly once. A policy violation inserts no
-   row, so the retry cannot duplicate the message; other errors are
-   returned untouched. */
+   the conversation. Root cause of the 2026-12-28 failure: the account
+   was switched on the same phone (Su Thadar -> Harayo) while the
+   Su Thadar + LUFFY chat stayed open in UI state. Admin read policy
+   still showed those messages, but Harayo is not a member, so every
+   send failed RLS — and merely re-finding a direct chat was not
+   enough because no Harayo + LUFFY conversation existed yet.
+   So: resolve the real auth uid, reload state if it disagrees, and if
+   the target conversation is not one the current user belongs to,
+   create-or-find the 1-1 conversation with the intended other person
+   and insert there instead (moving any optimistic bubbles with it).
+   Group chats are never auto-joined. One RLS recovery retry after a
+   session refresh; a policy violation inserts no row, so the retry
+   cannot duplicate the message. */
 async function resolveAuthUid() {
   try {
     const { data: { user }, error } = await sb.auth.getUser();
@@ -1864,48 +1896,151 @@ function isRlsError(error) {
   return !!error && (error.code === "42501" ||
     /row-level security/i.test(error.message || ""));
 }
+/* Who was this 1-1 chat with, from the sender's point of view? When
+   the current uid is not a member both members are candidates, so use
+   hints captured before the account switch: the other person recorded
+   when the chat was opened, the chat header title, the previous
+   account on this phone, or a stale sender_id in the payload. */
+function resolveOtherId(members, uid, payload, wasOpen, hintOtherId) {
+  const cands = (members || []).filter((id) => id !== uid);
+  if (cands.length <= 1) return cands[0] || null;
+  if (wasOpen && hintOtherId && cands.includes(hintOtherId))
+    return hintOtherId;
+  if (wasOpen) {
+    const title = $("chatTitle")?.textContent?.trim();
+    const byTitle = title &&
+      cands.find((id) => displayName(personById(id)) === title);
+    if (byTitle) return byTitle;
+  }
+  if (state.prevAccountId && cands.includes(state.prevAccountId)) {
+    const other = cands.find((id) => id !== state.prevAccountId);
+    if (other) return other;
+  }
+  if (payload.sender_id && cands.includes(payload.sender_id)) {
+    const other = cands.find((id) => id !== payload.sender_id);
+    if (other) return other;
+  }
+  return cands[0];
+}
+/* Create-or-find the direct conversation between uid and otherId,
+   following the startDirectChat pattern (creator inserts the
+   conversation, then both member rows; members_insert allows the
+   creator to add members). In-flight creations are shared so two
+   near-simultaneous sends cannot create duplicates. */
+const ensureDirectInFlight = new Map();
+function ensureDirectChat(otherId, uid) {
+  const existing = findDirectChat(otherId, uid);
+  if (existing) return Promise.resolve({ convId: existing.id });
+  const key = uid + ":" + otherId;
+  if (ensureDirectInFlight.has(key)) return ensureDirectInFlight.get(key);
+  const work = (async () => {
+    const { data: conv, error } = await sb.from("conversations")
+      .insert({ is_group: false, created_by: uid }).select().single();
+    if (error) return { error };
+    const { error: mErr } = await sb.from("conversation_members").insert([
+      { conversation_id: conv.id, user_id: uid },
+      { conversation_id: conv.id, user_id: otherId }
+    ]);
+    if (mErr) return { error: mErr };
+    try { await loadAll(); } catch (e) { /* conv id is still valid */ }
+    const found = findDirectChat(otherId, uid);
+    return { convId: found ? found.id : conv.id };
+  })();
+  ensureDirectInFlight.set(key, work);
+  work.finally(() => ensureDirectInFlight.delete(key));
+  return work;
+}
+/* Move unsent optimistic bubbles from a stale conversation list into
+   the correct one, updating their payload so settle/fail/retry all
+   operate on the right conversation and sender. */
+function moveLocalTemps(fromConvId, toConvId, uid) {
+  if (fromConvId === toConvId) return;
+  const from = state.messages[fromConvId] || [];
+  const temps = from.filter(isLocalTemp);
+  if (!temps.length) return;
+  state.messages[fromConvId] = from.filter((m) => !isLocalTemp(m));
+  const to = (state.messages[toConvId] ||= []);
+  for (const tmp of temps) {
+    tmp.conversation_id = toConvId;
+    tmp.sender_id = uid;
+    if (tmp._payload) {
+      tmp._payload.conversation_id = toConvId;
+      tmp._payload.sender_id = uid;
+      delete tmp._payload.reply_to_id;
+    }
+    if (!to.some((m) => m.id === tmp.id)) to.push(tmp);
+  }
+  refreshLastMessages();
+}
 async function insertMessageRow(payload) {
   const origConvId = payload.conversation_id;
-  const staleConv = convById(origConvId);
-  const otherId = staleConv && !staleConv.is_group
-    ? staleConv.memberIds.find((id) => id !== state.me.id) : null;
-  const attempt = (convId, uid) => {
+  const wasOpen = state.openChatId === origConvId;
+  const hintOtherId = wasOpen ? state.openChatOtherId : null;
+  const snapshot = convById(origConvId);
+  const snapMembers = snapshot ? [...snapshot.memberIds] : [];
+  const snapGroup = !!snapshot?.is_group;
+  let uid = (await resolveAuthUid()) || state.me.id;
+  const attempt = (convId) => {
     const row = { ...payload, conversation_id: convId, sender_id: uid };
     if (convId !== origConvId) delete row.reply_to_id;
     return sb.from("messages").insert(row).select().single();
   };
-  // Re-resolve the target conversation after a state reload: keep it if
-  // the real uid is still a member, else find the 1-1 chat with the
-  // same other person under the current account.
-  const reresolveConv = (convId, uid) => {
-    const cur = convById(convId);
-    if (cur && cur.memberIds.includes(uid)) return convId;
-    const found = otherId ? findDirectChat(otherId) : null;
-    return found ? found.id : convId;
+  /* Resolve a conversation the current uid may actually insert into,
+     creating the direct chat when the target belongs to a previous
+     account. Returns {convId} or {error}. */
+  const resolveTarget = async () => {
+    const cur = convById(origConvId);
+    if (cur && cur.memberIds.includes(uid)) return { convId: origConvId };
+    const members = cur ? cur.memberIds : snapMembers;
+    const isGroup = cur ? cur.is_group : snapGroup;
+    if (isGroup) {
+      // Never auto-join a group the current account is not in.
+      if (wasOpen) closeChat();
+      const msg = t("chatNoLongerMember");
+      toast(msg);
+      return { error: { message: msg } };
+    }
+    const otherId = resolveOtherId(members, uid, payload, wasOpen,
+      hintOtherId);
+    if (!otherId) return { error: { message: t("chatNoLongerMember") } };
+    const ensured = await ensureDirectChat(otherId, uid);
+    if (ensured.error) return ensured;
+    moveLocalTemps(origConvId, ensured.convId, uid);
+    if (wasOpen) {
+      state.openChatId = ensured.convId;
+      state.openChatOtherId = otherId;
+      $("chatView")?.classList.remove("hidden");
+      try { await loadMessages(ensured.convId); } catch (e) { /* ok */ }
+      renderMessages(); renderChats();
+    }
+    return { convId: ensured.convId };
   };
-  let uid = (await resolveAuthUid()) || state.me.id;
-  let convId = origConvId;
-  if (uid !== state.me.id) {
-    try { await loadAll(); } catch (e) { /* insert below still uses uid */ }
-    convId = reresolveConv(convId, uid);
-    if (state.openChatId === origConvId && convId !== origConvId)
-      state.openChatId = convId;
+  const cur0 = convById(origConvId);
+  if (uid !== state.me.id || !cur0 || !cur0.memberIds.includes(uid)) {
+    try { await loadAll(); } catch (e) { /* resolveTarget still tries */ }
+    uid = (await resolveAuthUid()) || uid;
   }
-  let res = await attempt(convId, uid);
+  let target = await resolveTarget();
+  if (target.error)
+    return { data: null, error: target.error, conversation_id: origConvId };
+  let res = await attempt(target.convId);
   if (!res.error || !isRlsError(res.error))
-    return { data: res.data, error: res.error, conversation_id: convId };
+    return { data: res.data, error: res.error,
+             conversation_id: target.convId };
   // One recovery retry: fresh session, fresh state, re-resolved chat.
   try { await sb.auth.refreshSession(); } catch (e) { /* best effort */ }
   uid = (await resolveAuthUid()) || uid;
   try { await loadAll(); } catch (e) { /* best effort */ }
-  const retryConvId = reresolveConv(convId, uid);
-  if (state.openChatId === origConvId || state.openChatId === convId)
-    state.openChatId = retryConvId;
-  res = await attempt(retryConvId, uid);
-  if (!res.error && state.openChatId === retryConvId) {
-    try { await loadMessages(retryConvId); } catch (e) { /* best effort */ }
+  target = await resolveTarget();
+  if (target.error)
+    return { data: null, error: target.error, conversation_id: origConvId };
+  res = await attempt(target.convId);
+  if (!res.error && wasOpen && state.openChatId === target.convId) {
+    try { await loadMessages(target.convId); } catch (e) { /* ok */ }
+    renderMessages(); renderChats();
   }
-  return { data: res.data, error: res.error, conversation_id: retryConvId };
+  return { data: res.data, error: res.error,
+           conversation_id: target.convId };
 }
 window.ML_INSERT_MESSAGE = insertMessageRow;
 
@@ -1999,6 +2134,9 @@ function openChatMenu() {
 /* ---------------- Chat actions ---------------- */
 async function openChat(convId) {
   state.openChatId = convId;
+  const _oc = convById(convId);
+  state.openChatOtherId = _oc && !_oc.is_group
+    ? _oc.memberIds.find((id) => id !== state.me.id) || null : null;
   /* Unhide + focus FIRST, before any rendering: iOS Safari only opens
      the keyboard when focus() happens immediately in the tap gesture
      on a visible input. */
@@ -2022,6 +2160,7 @@ async function openChat(convId) {
 }
 function closeChat() {
   state.openChatId = null;
+  state.openChatOtherId = null;
   $("chatView").classList.add("hidden");
   /* Polling keeps running so new chats from other people still appear. */
   renderChats();
@@ -2030,10 +2169,10 @@ function closeChat() {
 /* The one shared 1-1 conversation with this person, if it exists.
    If duplicates were created before this check existed, both sides
    converge on the earliest-created one. */
-function findDirectChat(personId) {
+function findDirectChat(personId, uid = state.me.id) {
   return state.conversations
     .filter((c) => !c.is_group && c.memberIds.length === 2 &&
-      c.memberIds.includes(state.me.id) && c.memberIds.includes(personId))
+      c.memberIds.includes(uid) && c.memberIds.includes(personId))
     .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))[0]
     || null;
 }
@@ -2434,8 +2573,11 @@ $("authForm").addEventListener("submit", async (e) => {
 });
 
 $("logoutBtn").addEventListener("click", async () => {
+  if (state.me?.id) state.prevAccountId = state.me.id;
   if (!state.demo) await sb.auth.signOut();
   closeChat(); closeModal(); stopPolling();
+  state.messages = {}; state.conversations = []; state.people = [];
+  state.knownMatches = null; state.profileViewId = null;
   $("completeProfileBackdrop").classList.add("hidden");
   $("locPromptBackdrop").classList.add("hidden");
   if (state.realtimeChannel) { sb.removeChannel(state.realtimeChannel); state.realtimeChannel = null; }
@@ -2961,6 +3103,22 @@ async function enterApp() {
 
 async function init() {
   if (state.demo) { await enterApp(); return; }
+  /* Account switch (another tab, or sign-out) must not leave the
+     previous account's chat open: clear per-account UI state at once;
+     loadAll's guard + polling/enterApp reload under the new account. */
+  sb.auth.onAuthStateChange((event, session) => {
+    const newId = session?.user?.id || null;
+    if (event !== "SIGNED_OUT" &&
+        !(state.me && newId && newId !== state.me.id)) return;
+    if (state.me?.id && newId !== state.me.id)
+      state.prevAccountId = state.me.id;
+    state.openChatId = null; state.openChatOtherId = null;
+    state.messages = {}; state.conversations = [];
+    state.knownMatches = null; state.profileViewId = null;
+    $("chatView")?.classList.add("hidden");
+    if (newId && !$("appView").classList.contains("hidden"))
+      setTimeout(() => refreshFromServer(), 0);
+  });
   const { data: { session } } = await sb.auth.getSession();
   if (session) await enterApp();
   else $("authView").classList.remove("hidden");
