@@ -144,3 +144,12 @@ body .stories-bar{background:transparent;border:0;box-shadow:none;border-radius:
 .tab[data-tab="admin"] .tab-ico{font-size:0;
   -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E");
   mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E")}
+
+/* Optimistic sending: pending bubble slightly faded with a sending
+   mark; failed bubble keeps its place with a tap-to-retry button. */
+.msg-row.msg-pending .bubble{opacity:.65}
+.msg-row.msg-failed .bubble{opacity:.75;outline:1px solid var(--unread,#e11d48)}
+.msg-status{margin-left:4px;opacity:.8}
+.msg-retry{margin-left:6px;border:none;cursor:pointer;font:inherit;
+  font-weight:700;color:#fff;background:var(--unread,#e11d48);
+  border-radius:999px;padding:0 8px;line-height:1.5}

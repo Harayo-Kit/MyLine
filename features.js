@@ -259,7 +259,7 @@
     const list = $("messageList");
     list.querySelectorAll("[data-msg-row]").forEach((row) => {
       const m = (state.messages[c.id] || []).find((x) => x.id === row.dataset.msgRow);
-      if (!m || m.unsent_at || m.kind === "system") return;
+      if (!m || m.unsent_at || m.kind === "system" || m._pending || m._failed) return;
       if (F.searchQuery && (m.body || "").toLowerCase().includes(F.searchQuery))
         row.classList.add("search-hit");
       attachLongPress(row, m);
@@ -645,12 +645,11 @@
         id: "m" + Date.now(), created_at: new Date().toISOString() });
       refreshLastMessages(); renderMessages(); renderChats(); return;
     }
+    const tmp = window.ML_OPTIMISTIC.add(payload);
     const { data, error, conversation_id: usedConvId } =
       await window.ML_INSERT_MESSAGE(payload);
-    if (error) { toast(error.message); return; }
-    const list = (state.messages[usedConvId] ||= []);
-    if (!list.some((x) => x.id === data.id)) list.push(data);
-    refreshLastMessages(); renderMessages(); renderChats();
+    if (error) { window.ML_OPTIMISTIC.fail(tmp); toast(error.message); return; }
+    window.ML_OPTIMISTIC.settle(tmp, data, usedConvId);
   }
   async function toggleRecord(btn) {
     if (F.recorder && F.recorder.state === "recording") { F.recorder.stop(); return; }

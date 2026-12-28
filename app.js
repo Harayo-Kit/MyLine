@@ -487,7 +487,10 @@ async function loadAll() {
     memberIds: members.data.filter((m) => m.conversation_id === c.id).map((m) => m.user_id),
     memberRows: members.data.filter((m) => m.conversation_id === c.id)
   }));
-  // Latest message per conversation for the chat list.
+  // Latest message per conversation for the chat list. Optimistic
+  // pending/failed bubbles are local-only: keep them across the reset
+  // so a poll during sending never makes a just-sent bubble vanish.
+  const localTemps = collectLocalTemps();
   state.messages = {};
   if (state.conversations.length) {
     const { data: msgs, error } = await sb.from("messages").select("*")
@@ -495,6 +498,7 @@ async function loadAll() {
     if (error) throw error;
     for (const m of msgs) (state.messages[m.conversation_id] ||= []).push(m);
   }
+  restoreLocalTemps(localTemps);
   refreshLastMessages();
 }
 
@@ -503,7 +507,10 @@ async function loadMessages(convId) {
   const { data, error } = await sb.from("messages").select("*")
     .eq("conversation_id", convId).order("created_at", { ascending: true }).limit(300);
   if (error) { toast(error.message); return; }
+  const temps = (state.messages[convId] || []).filter(isLocalTemp);
   state.messages[convId] = data;
+  for (const tmp of temps)
+    if (!data.some((m) => m.id === tmp.id)) state.messages[convId].push(tmp);
   refreshLastMessages();
 }
 
@@ -561,7 +568,17 @@ function subscribeRealtime() {
           const m = payload.new;
           if (!convById(m.conversation_id)) { refreshFromServer(); return; }
           const list = (state.messages[m.conversation_id] ||= []);
-          if (!list.some((x) => x.id === m.id)) list.push(m);
+          if (!list.some((x) => x.id === m.id)) {
+            // Own message echoed by realtime before the insert returned:
+            // drop the matching optimistic bubble so it never doubles.
+            if (m.sender_id === state.me?.id) {
+              const ti = list.findIndex((x) => x._pending &&
+                (x.body || "") === (m.body || "") &&
+                (x.kind || "text") === (m.kind || "text"));
+              if (ti >= 0) list.splice(ti, 1);
+            }
+            list.push(m);
+          }
           refreshLastMessages();
           renderChats();
           if (state.openChatId === m.conversation_id) { renderMessages(); markSeen(m.conversation_id); }
@@ -1623,7 +1640,7 @@ function reactionsHtml(m) {
   ).join("") + `</span>`;
 }
 function seenLabel(c, msgs) {
-  const mine = msgs.filter((m) => m.sender_id === state.me.id && !m.unsent_at);
+  const mine = msgs.filter((m) => m.sender_id === state.me.id && !m.unsent_at && !isLocalTemp(m));
   if (!mine.length) return "";
   const last = mine[mine.length - 1];
   const others = (c.memberRows || []).filter((m) => m.user_id !== state.me.id);
@@ -1658,21 +1675,38 @@ function renderMessages() {
       .querySelector(`[data-msg-row="${pm.id}"]`)
       ?.scrollIntoView({ behavior: "smooth", block: "center" });
   } else banner.classList.add("hidden");
-  $("messageList").innerHTML = (msgs.length ? msgs.map((m) => {
+  const listEl = $("messageList");
+  const wasNearBottom = listEl.scrollHeight - listEl.scrollTop -
+    listEl.clientHeight < 140;
+  const prevScrollTop = listEl.scrollTop;
+  listEl.innerHTML = (msgs.length ? msgs.map((m) => {
     const mine = m.sender_id === state.me.id;
     const sender = mine ? state.me : personById(m.sender_id);
     const who = !mine && c.is_group
       ? `<span class="who">${esc(displayName(sender))}</span>` : "";
     /* Actions (react/pin/unsend/reply/…) live in the long-press sheet
        in features.js — nothing inline under the bubble. */
-    return `<div class="msg-row${mine ? " mine" : ""}" data-msg-row="${m.id}">` +
+    const status = m._pending
+      ? `<span class="msg-status" aria-label="sending">◌</span>`
+      : m._failed
+        ? `<button type="button" class="msg-retry" data-retry-msg="${m.id}" ` +
+          `aria-label="retry">! ↻</button>` : "";
+    return `<div class="msg-row${mine ? " mine" : ""}${m._pending ? " msg-pending" : ""}` +
+      `${m._failed ? " msg-failed" : ""}" data-msg-row="${m.id}">` +
       `<span class="msg-avatar">${avatarHtml(sender)}</span>` +
       `<span class="msg-wrap"><span class="bubble ${mine ? "me" : "them"}">${who}${msgContentHtml(m)}` +
-      `<span class="when">${esc(fmtTime(m.created_at))}</span></span>` +
+      `<span class="when">${esc(fmtTime(m.created_at))}${status}</span></span>` +
       reactionsHtml(m) + `</span></div>`;
   }).join("") : `<div class="empty">${t("messagesEmpty")}</div>`) + seenLabel(c, msgs);
   const list = $("messageList");
-  list.scrollTop = list.scrollHeight;
+  list.querySelectorAll("[data-retry-msg]").forEach((el) =>
+    el.addEventListener("click", () => retryOptimistic(el.dataset.retryMsg)));
+  // Stay glued to the bottom only if the user already was (or just sent);
+  // otherwise keep their reading position when polling adds messages.
+  const lastMsg = msgs[msgs.length - 1];
+  if (wasNearBottom || (lastMsg && lastMsg._pending))
+    list.scrollTop = list.scrollHeight;
+  else list.scrollTop = prevScrollTop;
   hydrateAttachments(list);
 }
 
@@ -1734,6 +1768,79 @@ async function unsendAction(messageId) {
   if (error) { toast(error.message); return; }
   await loadMessages(c.id); renderMessages(); renderChats();
 }
+
+
+/* ---------------- Optimistic sending ----------------
+   A sent bubble appears instantly as a local temp message (_pending),
+   then is replaced by the real server row, or marked _failed with a
+   tap-to-retry button. Temp fields are local-only: the payload sent to
+   Supabase is kept separately in _payload and never includes them.
+   Polling/realtime reloads preserve temps (collect/restore below) and
+   dedupe against the real row, so bubbles never vanish or double. */
+const isLocalTemp = (m) => !!(m && (m._pending || m._failed));
+function collectLocalTemps() {
+  const out = {};
+  for (const [convId, list] of Object.entries(state.messages || {})) {
+    const temps = (list || []).filter(isLocalTemp);
+    if (temps.length) out[convId] = temps;
+  }
+  return out;
+}
+function restoreLocalTemps(tempsByConv) {
+  for (const [convId, temps] of Object.entries(tempsByConv || {})) {
+    const list = (state.messages[convId] ||= []);
+    for (const tmp of temps)
+      if (!list.some((m) => m.id === tmp.id)) list.push(tmp);
+  }
+}
+let tempSeq = 0;
+function addOptimistic(payload) {
+  const tmp = { ...payload,
+    id: "tmp-" + Date.now() + "-" + (++tempSeq),
+    created_at: new Date().toISOString(),
+    _pending: true, _failed: false, _payload: { ...payload } };
+  (state.messages[payload.conversation_id] ||= []).push(tmp);
+  refreshLastMessages();
+  if (state.openChatId === payload.conversation_id) renderMessages();
+  renderChats();
+  return tmp;
+}
+function removeTemp(tmp) {
+  for (const list of Object.values(state.messages || {})) {
+    const i = list.findIndex((m) => m.id === tmp.id);
+    if (i >= 0) { list.splice(i, 1); return; }
+  }
+}
+function settleOptimistic(tmp, data, usedConvId) {
+  removeTemp(tmp);
+  if (data) {
+    const list = (state.messages[usedConvId || data.conversation_id] ||= []);
+    if (!list.some((m) => m.id === data.id)) list.push(data);
+  }
+  refreshLastMessages();
+  if (state.openChatId === (usedConvId || tmp.conversation_id)) renderMessages();
+  renderChats();
+}
+function failOptimistic(tmp) {
+  tmp._pending = false; tmp._failed = true;
+  refreshLastMessages();
+  if (state.openChatId === tmp.conversation_id) renderMessages();
+  renderChats();
+}
+async function retryOptimistic(tempId) {
+  let tmp = null;
+  for (const list of Object.values(state.messages || {}))
+    tmp = tmp || list.find((m) => m.id === tempId);
+  if (!tmp || tmp._pending) return;
+  tmp._pending = true; tmp._failed = false;
+  if (state.openChatId === tmp.conversation_id) renderMessages();
+  const { data, error, conversation_id: usedConvId } =
+    await insertMessageRow({ ...tmp._payload });
+  if (error) { failOptimistic(tmp); toast(error.message); return; }
+  settleOptimistic(tmp, data, usedConvId);
+}
+window.ML_OPTIMISTIC = { add: addOptimistic, settle: settleOptimistic,
+  fail: failOptimistic, retry: retryOptimistic, isTemp: isLocalTemp };
 
 /* ---------------- Message insert with auth/RLS recovery ----------------
    messages_insert RLS requires sender_id = auth.uid() AND membership of
@@ -1979,12 +2086,13 @@ async function sendMessage(body) {
     }, 1000);
     return;
   }
-  const { data, error, conversation_id: usedConvId } = await insertMessageRow(
-    { ...extra, conversation_id: convId, sender_id: state.me.id, body: body.trim() });
-  if (error) { toast(error.message); return; }
-  const list = (state.messages[usedConvId] ||= []);
-  if (!list.some((x) => x.id === data.id)) list.push(data);
-  refreshLastMessages(); renderMessages(); renderChats();
+  const payload = { ...extra, conversation_id: convId,
+    sender_id: state.me.id, body: body.trim() };
+  const tmp = addOptimistic(payload);
+  const { data, error, conversation_id: usedConvId } =
+    await insertMessageRow(payload);
+  if (error) { failOptimistic(tmp); toast(error.message); return; }
+  settleOptimistic(tmp, data, usedConvId);
 }
 
 /* ---------------- Modal helpers ---------------- */
