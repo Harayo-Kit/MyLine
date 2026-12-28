@@ -366,9 +366,10 @@
         id: "m" + Date.now(), created_at: new Date().toISOString() });
       refreshLastMessages(); renderChats(); return true;
     }
-    const { data, error } = await sb.from("messages").insert(payload).select().single();
+    const { data, error, conversation_id: usedConvId } =
+      await window.ML_INSERT_MESSAGE(payload);
     if (error) { toast(error.message); return false; }
-    const list = (state.messages[convId] ||= []);
+    const list = (state.messages[usedConvId] ||= []);
     if (!list.some((x) => x.id === data.id)) list.push(data);
     refreshLastMessages(); renderChats(); return true;
   }
@@ -644,9 +645,10 @@
         id: "m" + Date.now(), created_at: new Date().toISOString() });
       refreshLastMessages(); renderMessages(); renderChats(); return;
     }
-    const { data, error } = await sb.from("messages").insert(payload).select().single();
+    const { data, error, conversation_id: usedConvId } =
+      await window.ML_INSERT_MESSAGE(payload);
     if (error) { toast(error.message); return; }
-    const list = (state.messages[convId] ||= []);
+    const list = (state.messages[usedConvId] ||= []);
     if (!list.some((x) => x.id === data.id)) list.push(data);
     refreshLastMessages(); renderMessages(); renderChats();
   }

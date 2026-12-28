@@ -1734,6 +1734,74 @@ async function unsendAction(messageId) {
   if (error) { toast(error.message); return; }
   await loadMessages(c.id); renderMessages(); renderChats();
 }
+
+/* ---------------- Message insert with auth/RLS recovery ----------------
+   messages_insert RLS requires sender_id = auth.uid() AND membership of
+   the conversation. If the auth session changed under a stale UI state
+   (account switch / session refresh on the same phone), state.me.id and
+   state.openChatId can disagree with auth.uid(), and every send fails
+   with "new row violates row-level security policy". So: resolve the
+   real auth uid before inserting, refresh state if it differs, and on
+   an RLS failure refresh the session, reload, re-resolve the 1-1
+   conversation and retry exactly once. A policy violation inserts no
+   row, so the retry cannot duplicate the message; other errors are
+   returned untouched. */
+async function resolveAuthUid() {
+  try {
+    const { data: { user }, error } = await sb.auth.getUser();
+    if (!error && user && user.id) return user.id;
+  } catch (e) { /* fall through to state.me.id */ }
+  return null;
+}
+function isRlsError(error) {
+  return !!error && (error.code === "42501" ||
+    /row-level security/i.test(error.message || ""));
+}
+async function insertMessageRow(payload) {
+  const origConvId = payload.conversation_id;
+  const staleConv = convById(origConvId);
+  const otherId = staleConv && !staleConv.is_group
+    ? staleConv.memberIds.find((id) => id !== state.me.id) : null;
+  const attempt = (convId, uid) => {
+    const row = { ...payload, conversation_id: convId, sender_id: uid };
+    if (convId !== origConvId) delete row.reply_to_id;
+    return sb.from("messages").insert(row).select().single();
+  };
+  // Re-resolve the target conversation after a state reload: keep it if
+  // the real uid is still a member, else find the 1-1 chat with the
+  // same other person under the current account.
+  const reresolveConv = (convId, uid) => {
+    const cur = convById(convId);
+    if (cur && cur.memberIds.includes(uid)) return convId;
+    const found = otherId ? findDirectChat(otherId) : null;
+    return found ? found.id : convId;
+  };
+  let uid = (await resolveAuthUid()) || state.me.id;
+  let convId = origConvId;
+  if (uid !== state.me.id) {
+    try { await loadAll(); } catch (e) { /* insert below still uses uid */ }
+    convId = reresolveConv(convId, uid);
+    if (state.openChatId === origConvId && convId !== origConvId)
+      state.openChatId = convId;
+  }
+  let res = await attempt(convId, uid);
+  if (!res.error || !isRlsError(res.error))
+    return { data: res.data, error: res.error, conversation_id: convId };
+  // One recovery retry: fresh session, fresh state, re-resolved chat.
+  try { await sb.auth.refreshSession(); } catch (e) { /* best effort */ }
+  uid = (await resolveAuthUid()) || uid;
+  try { await loadAll(); } catch (e) { /* best effort */ }
+  const retryConvId = reresolveConv(convId, uid);
+  if (state.openChatId === origConvId || state.openChatId === convId)
+    state.openChatId = retryConvId;
+  res = await attempt(retryConvId, uid);
+  if (!res.error && state.openChatId === retryConvId) {
+    try { await loadMessages(retryConvId); } catch (e) { /* best effort */ }
+  }
+  return { data: res.data, error: res.error, conversation_id: retryConvId };
+}
+window.ML_INSERT_MESSAGE = insertMessageRow;
+
 async function sendAttachment(file) {
   const convId = state.openChatId; if (!convId || !file) return;
   if (file.size > 25 * 1024 * 1024) { toast(t("fileTooLarge")); return; }
@@ -1758,17 +1826,17 @@ async function sendAttachment(file) {
   toast(t("uploading"));
   const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-80);
   const rand = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2));
-  const path = state.me.id + "/" + rand + "-" + safe;
+  const path = ((await resolveAuthUid()) || state.me.id) + "/" + rand + "-" + safe;
   const up = await sb.storage.from("chat-files").upload(path, file);
   if (up.error) { toast(up.error.message); return; }
   const url = path; // private bucket: signed URL minted at render time
-  const { data, error } = await sb.from("messages").insert({
+  const { data, error, conversation_id: usedConvId } = await insertMessageRow({
     ...(window.ML_EXTRA ? window.ML_EXTRA() : {}),
     conversation_id: convId, sender_id: state.me.id, body: file.name, kind,
     attachment_url: url, attachment_name: file.name, attachment_size: file.size
-  }).select().single();
+  });
   if (error) { toast(error.message); return; }
-  const list = (state.messages[convId] ||= []);
+  const list = (state.messages[usedConvId] ||= []);
   if (!list.some((x) => x.id === data.id)) list.push(data);
   refreshLastMessages(); renderMessages(); renderChats();
 }
@@ -1911,11 +1979,10 @@ async function sendMessage(body) {
     }, 1000);
     return;
   }
-  const { data, error } = await sb.from("messages")
-    .insert({ ...extra, conversation_id: convId, sender_id: state.me.id, body: body.trim() })
-    .select().single();
+  const { data, error, conversation_id: usedConvId } = await insertMessageRow(
+    { ...extra, conversation_id: convId, sender_id: state.me.id, body: body.trim() });
   if (error) { toast(error.message); return; }
-  const list = (state.messages[convId] ||= []);
+  const list = (state.messages[usedConvId] ||= []);
   if (!list.some((x) => x.id === data.id)) list.push(data);
   refreshLastMessages(); renderMessages(); renderChats();
 }
