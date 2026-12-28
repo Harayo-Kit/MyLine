@@ -525,6 +525,7 @@ function guardOpenChat(uid) {
   else delete state.messages[staleId];
   state.openChatId = null;
   state.openChatOtherId = null;
+  document.body.classList.remove("chat-open");
   $("chatView")?.classList.add("hidden");
 }
 
@@ -608,21 +609,24 @@ function subscribeRealtime() {
             list.push(m);
           }
           refreshLastMessages();
-          renderChats();
-          if (state.openChatId === m.conversation_id) { renderMessages(); markSeen(m.conversation_id); }
+          if (state.openChatId === m.conversation_id) {
+            renderMessages(); markSeen(m.conversation_id);
+          } else renderChats();
         })
+    /* Own echoes are already rendered locally; a full loadAll() for
+       each one (markSeen, pin, react) was a major typing stutter. */
     .on("postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages" },
-        () => refreshFromServer())
+        (p) => { if (p.new?.sender_id !== state.me?.id) refreshFromServer(); })
     .on("postgres_changes",
         { event: "*", schema: "public", table: "message_reactions" },
-        () => refreshFromServer())
+        (p) => { if ((p.new?.user_id || p.old?.user_id) !== state.me?.id) refreshFromServer(); })
     .on("postgres_changes",
         { event: "*", schema: "public", table: "photo_reactions" },
-        () => refreshFromServer())
+        (p) => { if ((p.new?.user_id || p.old?.user_id) !== state.me?.id) refreshFromServer(); })
     .on("postgres_changes",
         { event: "UPDATE", schema: "public", table: "conversation_members" },
-        () => refreshFromServer())
+        (p) => { if (p.new?.user_id !== state.me?.id) refreshFromServer(); })
     .on("postgres_changes",
         { event: "INSERT", schema: "public", table: "conversations" },
         () => refreshFromServer())
@@ -635,8 +639,13 @@ function startPolling() {
   stopPolling();
   if (state.demo) return;
   state.pollTimer = setInterval(() => {
-    if (!document.hidden) refreshFromServer();
-  }, 8000);
+    if (document.hidden) return;
+    /* Realtime delivers new messages instantly; polling is only a
+       safety net, and a full reload mid-typing can stutter the
+       keyboard on iPhone, so skip a tick while actively typing. */
+    if (Date.now() - (state.lastTypedAt || 0) < 4000) return;
+    refreshFromServer();
+  }, 30000);
 }
 function stopPolling() { if (state.pollTimer) clearInterval(state.pollTimer); state.pollTimer = null; }
 
@@ -736,7 +745,7 @@ function showLikeLimit() {
   renderLikeQuota();
 }
 setInterval(() => {
-  if (!state.me) return;
+  if (!state.me || isLikeUnlimited()) return;
   const q = likeQuota();
   document.querySelectorAll("[data-like-countdown]").forEach((el) => {
     if (q.resetAt) el.textContent = t("likeLimitWait", { time: fmtCountdown(q.resetAt - Date.now()) });
@@ -1678,8 +1687,24 @@ function seenLabel(c, msgs) {
   return `<div class="seen-label">${esc(c.is_group
     ? t("seenBy", { n: seenCount }) : t("seen"))}</div>`;
 }
+let lastMsgRenderSig = "";
 function renderMessages() {
   const c = convById(state.openChatId); if (!c) return;
+  /* Skip the full bubble rebuild when nothing visible changed
+     (polling/realtime duplicates): rebuilding innerHTML replays
+     animations, reloads avatars and can stutter typing/scrolling. */
+  const _msgs = state.messages[c.id] || [];
+  const _sig = c.id + "|" + (document.documentElement.lang || "") + "|" +
+    _msgs.map((m) => m.id + (m._pending ? "p" : "") + (m._failed ? "f" : "") +
+      (m.unsent_at ? "u" : "") + (m.pinned ? "n" : "") +
+      (m.edited_at || "") + (m.body || "").length + ":" + (m.body || "")).join(",") + "|" +
+    state.people.map((p) => p.id + (p.photo_url || "")).join(",") + "|" +
+    state.reactions.filter((r) => _msgs.some((m) => m.id === r.message_id))
+      .map((r) => r.message_id + r.user_id + r.reaction).join(",") + "|" +
+    (c.memberRows || []).map((m) => (m.last_read_at || "") + (m.nickname || "")).join(",") +
+    "|" + convTitle(c) + "|" + convSub(c);
+  if (_sig === lastMsgRenderSig && $("messageList").children.length) return;
+  lastMsgRenderSig = _sig;
   $("chatTitle").textContent = convTitle(c);
   $("chatSub").textContent = convSub(c);
   const other = c.is_group ? null
@@ -2132,6 +2157,26 @@ function openChatMenu() {
 }
 
 /* ---------------- Chat actions ---------------- */
+/* iOS Safari: size the fixed chat view to the *visual* viewport so
+   the send bar rides directly above the keyboard without jumping,
+   and the page behind never scrolls. rAF-throttled. */
+let _vvRaf = 0;
+function syncChatViewport() {
+  const vv = window.visualViewport;
+  const view = $("chatView");
+  if (!vv || !view || view.classList.contains("hidden")) return;
+  view.style.height = vv.height + "px";
+  view.style.transform = vv.offsetTop
+    ? `translateY(${vv.offsetTop}px)` : "";
+}
+if (window.visualViewport) {
+  const _onVv = () => {
+    if (_vvRaf) return;
+    _vvRaf = requestAnimationFrame(() => { _vvRaf = 0; syncChatViewport(); });
+  };
+  window.visualViewport.addEventListener("resize", _onVv);
+  window.visualViewport.addEventListener("scroll", _onVv);
+}
 async function openChat(convId) {
   state.openChatId = convId;
   const _oc = convById(convId);
@@ -2141,6 +2186,8 @@ async function openChat(convId) {
      the keyboard when focus() happens immediately in the tap gesture
      on a visible input. */
   $("chatView").classList.remove("hidden");
+  document.body.classList.add("chat-open");
+  syncChatViewport();
   const _inp = $("messageInput");
   try { _inp.focus({ preventScroll: true }); } catch (e) { _inp.focus(); }
   try { _inp.click(); } catch (e) {}
@@ -2161,6 +2208,7 @@ async function openChat(convId) {
 function closeChat() {
   state.openChatId = null;
   state.openChatOtherId = null;
+  document.body.classList.remove("chat-open");
   $("chatView").classList.add("hidden");
   /* Polling keeps running so new chats from other people still appear. */
   renderChats();
@@ -2896,8 +2944,15 @@ $("sendForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("messageInput");
   const body = input.value; input.value = "";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  /* Keep the keyboard open after sending, like Viber/Messenger. */
+  try { input.focus({ preventScroll: true }); } catch (err) {}
   sendMessage(body);
 });
+/* Cheap timestamp only — used to defer polling while typing. */
+$("messageInput").addEventListener("input", () => {
+  state.lastTypedAt = Date.now();
+}, { passive: true });
 $("profilePhotoFile").addEventListener("change", (e) => {
   handlePhotoFile(e.target.files[0]);
   e.target.value = ""; // allow picking the same file again
@@ -3115,7 +3170,8 @@ async function init() {
     state.openChatId = null; state.openChatOtherId = null;
     state.messages = {}; state.conversations = [];
     state.knownMatches = null; state.profileViewId = null;
-    $("chatView")?.classList.add("hidden");
+    document.body.classList.remove("chat-open");
+  $("chatView")?.classList.add("hidden");
     if (newId && !$("appView").classList.contains("hidden"))
       setTimeout(() => refreshFromServer(), 0);
   });

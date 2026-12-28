@@ -260,12 +260,17 @@
     list.querySelectorAll("[data-msg-row]").forEach((row) => {
       const m = (state.messages[c.id] || []).find((x) => x.id === row.dataset.msgRow);
       if (!m || m.unsent_at || m.kind === "system" || m._pending || m._failed) return;
-      if (F.searchQuery && (m.body || "").toLowerCase().includes(F.searchQuery))
-        row.classList.add("search-hit");
+      row.classList.toggle("search-hit",
+        !!(F.searchQuery && (m.body || "").toLowerCase().includes(F.searchQuery)));
+      if (row.dataset.lpBound) return; // rows survive skipped renders
+      row.dataset.lpBound = "1";
       attachLongPress(row, m);
     });
-    list.querySelectorAll("[data-contact-chat]").forEach((el) =>
-      el.addEventListener("click", () => startDirectChat(el.dataset.contactChat)));
+    list.querySelectorAll("[data-contact-chat]").forEach((el) => {
+      if (el.dataset.bound) return;
+      el.dataset.bound = "1";
+      el.addEventListener("click", () => startDirectChat(el.dataset.contactChat));
+    });
   };
 
   /* Long-press (or right-click) a bubble -> action sheet. Nothing is
@@ -525,12 +530,18 @@
     form.appendChild(voiceBtn);
     const input = $("messageInput");
     const sendBtn = form.querySelector(".send-btn");
+    let _micSendState = null;
     const syncMicSend = () => {
       const hasText = !!input.value.trim();
+      if (hasText === _micSendState) return; // no DOM work per keystroke
+      _micSendState = hasText;
       form.classList.toggle("has-text", hasText);
       voiceBtn.classList.toggle("hidden", hasText);
       if (sendBtn) sendBtn.classList.toggle("hidden", !hasText);
     };
+    /* Tapping Send must not blur the input (keyboard stays open). */
+    if (sendBtn) sendBtn.addEventListener("pointerdown",
+      (e) => e.preventDefault());
     input.addEventListener("input", syncMicSend);
     form.addEventListener("submit", () => setTimeout(syncMicSend, 0));
     syncMicSend();
@@ -574,12 +585,16 @@
             `<button type="button" class="emoji-btn" data-emoji-pick="${e}" aria-label="${e}">${e}</button>`).join("") + `</div>`
         : `<p class="emoji-empty">${esc(t("emojiNoResults"))}</p>`);
     const search = panel.querySelector(".emoji-search");
+    let _emojiSearchTimer = 0;
     search.addEventListener("input", () => {
       emojiQuery = search.value;
-      const pos = search.selectionStart;
-      renderEmojiPanel();
-      const s2 = panel.querySelector(".emoji-search");
-      s2.focus(); try { s2.setSelectionRange(pos, pos); } catch (e) {}
+      clearTimeout(_emojiSearchTimer);
+      _emojiSearchTimer = setTimeout(() => {
+        const pos = search.selectionStart;
+        renderEmojiPanel();
+        const s2 = panel.querySelector(".emoji-search");
+        if (s2) { s2.focus(); try { s2.setSelectionRange(pos, pos); } catch (e) {} }
+      }, 140);
     });
     panel.querySelector(".emoji-backspace").addEventListener("click", () => {
       const input = $("messageInput");
@@ -707,13 +722,16 @@
         showTyping();
       }).subscribe();
   }
+  let _typingShown = "";
   function showTyping() {
     const el = $("typingIndicator"); if (!el) return;
     const cur = F.typingUsers[state.openChatId];
-    if (cur && Date.now() - cur.at < 3500) {
-      el.textContent = t("typing", { name: displayName(personById(cur.from)) });
-      el.classList.remove("hidden");
-    } else el.classList.add("hidden");
+    const label = (cur && Date.now() - cur.at < 3500)
+      ? t("typing", { name: displayName(personById(cur.from)) }) : "";
+    if (label === _typingShown) return;
+    _typingShown = label;
+    el.textContent = label;
+    el.classList.toggle("hidden", !label);
   }
   setInterval(showTyping, 1500);
   document.addEventListener("input", (e) => {

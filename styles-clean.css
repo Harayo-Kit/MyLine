@@ -153,3 +153,26 @@ body .stories-bar{background:transparent;border:0;box-shadow:none;border-radius:
 .msg-retry{margin-left:6px;border:none;cursor:pointer;font:inherit;
   font-weight:700;color:#fff;background:var(--unread,#e11d48);
   border-radius:999px;padding:0 8px;line-height:1.5}
+
+/* ---------- Smooth typing/chat performance (2026-12-28) ----------
+   iPhone Safari jank fixes: heavy backdrop blur on the chat bars,
+   fixed-attachment gradient backgrounds and per-bubble entrance
+   animations repainted constantly while typing/scrolling. Keep the
+   same colours/design, just cheaper to composite. */
+body,.splash,.chat-view{background-attachment:scroll!important}
+.chat-head,.send-bar,.topbar,.tabbar{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.card,.row,.job-card,.empty,.profile-panel,.customize-box,.theme-swatch,
+.pick,.gallery-item,body .stories-bar,body .channel-card,
+body .channel-post,body .admin-stat,body .admin-list,
+.splash-card,.auth-card,.modal{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.bubble{animation:none!important;box-shadow:0 2px 8px -4px var(--shadow-soft)}
+.messages{-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  scroll-behavior:auto;contain:layout style}
+.msg-row{content-visibility:auto;contain-intrinsic-size:auto 56px}
+.chat-view{height:100dvh;overscroll-behavior:none}
+body.chat-open{overflow:hidden;overscroll-behavior:none}
+#messageInput{font-size:16px;touch-action:manipulation}
+.send-bar .send-btn,.send-bar .send-mic-btn,.send-bar .attach-btn,
+.send-bar .send-emoji-btn{touch-action:manipulation}
